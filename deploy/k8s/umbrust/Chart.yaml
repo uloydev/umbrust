@@ -1,0 +1,15 @@
+apiVersion: v2
+name: umbrust
+description: High-Throughput, Anti-Bot Resilient Distributed Scraping Engine
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - web-scraping
+  - distributed
+  - redis-streams
+  - keda
+  - rust
+maintainers:
+  - name: Umbrust Core Systems Team
+    email: core@umbrust.io

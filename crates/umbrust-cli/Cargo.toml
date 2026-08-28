@@ -1,0 +1,37 @@
+[package]
+name = "umbrust-cli"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "umbrust"
+path = "src/main.rs"
+
+[lib]
+name = "umbrust_cli"
+path = "src/lib.rs"
+
+[dependencies]
+umbrust-core = { path = "../umbrust-core" }
+umbrust-net = { path = "../umbrust-net" }
+umbrust-dom = { path = "../umbrust-dom" }
+umbrust-browser = { path = "../umbrust-browser" }
+umbrust-spider = { path = "../umbrust-spider" }
+umbrust-cluster = { path = "../umbrust-cluster" }
+tokio.workspace = true
+chrono.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+validator.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap.workspace = true
+colored.workspace = true
+rustyline.workspace = true
+anyhow.workspace = true
+bytes.workspace = true
+url.workspace = true
+metrics.workspace = true
+metrics-exporter-prometheus.workspace = true

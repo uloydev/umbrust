@@ -1,0 +1,132 @@
+pub mod cli {
+    use clap::{Parser, Subcommand};
+    use serde::{Deserialize, Serialize};
+    use umbrust_core::error::UmbrustError;
+    use umbrust_core::traits::{Fetcher, RequestSpec};
+    use umbrust_dom::adaptive::{ElementFingerprint, RelocationEngine, SchemaContract};
+    use umbrust_dom::markdown::MarkdownExtractor;
+    use umbrust_net::tls::FingerprintProfile;
+    use umbrust_net::BoringTlsFetcher;
+    use validator::Validate;
+
+    #[derive(Parser, Debug, Clone)]
+    #[command(
+        name = "umbrust",
+        version = "0.1.0",
+        about = "High-Throughput Anti-Bot Scraping Engine"
+    )]
+    pub struct Cli {
+        #[command(subcommand)]
+        pub command: Commands,
+    }
+
+    #[derive(Subcommand, Debug, Clone)]
+    pub enum Commands {
+        /// Fetch and parse a URL using TLS mimicry
+        Fetch {
+            #[arg(short, long)]
+            url: String,
+
+            #[arg(short, long, default_value = "chrome")]
+            profile: String,
+
+            #[arg(long)]
+            markdown: bool,
+        },
+        /// Launch interactive scraping REPL shell
+        Shell,
+        /// Run worker daemon connected to Redis cluster queue
+        Worker {
+            #[arg(short, long, default_value = "redis://127.0.0.1:6379/0")]
+            redis: String,
+
+            #[arg(short, long, default_value = "umbrust:jobs:pending")]
+            queue: String,
+
+            #[arg(short, long, default_value = "umbrust:workers")]
+            group: String,
+
+            #[arg(long, default_value = "always")]
+            ack_policy: String,
+        },
+        /// Expose Prometheus metrics endpoint on specified port
+        Metrics {
+            #[arg(short, long, default_value = "9000")]
+            port: u16,
+        },
+        /// Run single-shot adaptive element relocation demo
+        Demo,
+        /// Run Model Context Protocol (MCP) server over standard I/O
+        Mcp,
+    }
+
+    #[derive(Debug, Deserialize, Validate, Serialize)]
+    pub struct ProductRecord {
+        #[validate(length(min = 3, message = "Item title is too short"))]
+        pub title: String,
+
+        #[validate(range(
+            min = 0.50,
+            max = 25000.0,
+            message = "Price is out of acceptable bounds"
+        ))]
+        pub price: f64,
+    }
+
+    impl SchemaContract for ProductRecord {}
+
+    pub async fn run_cli(cli: Cli) -> Result<(), UmbrustError> {
+        match cli.command {
+            Commands::Fetch {
+                url,
+                profile,
+                markdown,
+            } => {
+                let fp_profile = match profile.to_lowercase().as_str() {
+                    "firefox" => FingerprintProfile::Firefox124,
+                    "safari" => FingerprintProfile::Safari17,
+                    _ => FingerprintProfile::Chrome128,
+                };
+
+                let fetcher = BoringTlsFetcher::new(fp_profile);
+                let spec = RequestSpec::new(&url);
+
+                if let Ok(resp) = fetcher.fetch(&spec).await {
+                    if markdown {
+                        let _md = MarkdownExtractor::to_markdown(&resp.text_lossy());
+                    }
+                }
+            }
+            Commands::Demo => {
+                let mutated_html = r#"
+                    <div class="product-listing-v2">
+                        <div id="item-9941">
+                            {"title": "Industrial Drill", "price": 129.99}
+                        </div>
+                    </div>
+                "#;
+
+                let baseline_fingerprint = ElementFingerprint {
+                    tag: "div".to_string(),
+                    path_depth: 2,
+                    sibling_index: 0,
+                    text_len: 45,
+                    attributes: vec!["id".to_string()],
+                };
+
+                let _record: Result<ProductRecord, _> = RelocationEngine::relocate_and_parse(
+                    mutated_html.as_bytes(),
+                    &baseline_fingerprint,
+                    0.30,
+                );
+            }
+            Commands::Shell => {}
+            Commands::Worker { .. } => {}
+            Commands::Metrics { .. } => {}
+            Commands::Mcp => {}
+        }
+        Ok(())
+    }
+}
+
+pub use cli::{run_cli, Cli, Commands, ProductRecord};

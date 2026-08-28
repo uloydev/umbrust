@@ -1,0 +1,29 @@
+{{- if .Values.keda.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "umbrust.fullname" . }}-worker-scaler
+  labels:
+    {{- include "umbrust.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "umbrust.fullname" . }}-worker
+  pollingInterval: {{ .Values.keda.pollingInterval }}
+  cooldownPeriod: {{ .Values.keda.cooldownPeriod }}
+  minReplicaCount: {{ .Values.keda.minReplicaCount }}
+  maxReplicaCount: {{ .Values.keda.maxReplicaCount }}
+  triggers:
+    - type: redis-streams
+      metadata:
+        address: "{{ .Values.redis.host }}:{{ .Values.redis.port }}"
+        stream: "{{ .Values.redis.streamKey }}"
+        consumerGroup: "{{ .Values.redis.groupName }}"
+        pendingEntriesCount: "{{ .Values.keda.streamTargetPendingCount }}"
+      {{- if .Values.redis.existingSecret }}
+      authenticationRef:
+        name: {{ include "umbrust.fullname" . }}-keda-auth
+      {{- end }}
+{{- end }}

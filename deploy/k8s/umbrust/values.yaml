@@ -1,0 +1,78 @@
+# Global configurations
+global:
+  environment: production
+
+# Worker deployment settings
+worker:
+  replicaCount: 3
+  image:
+    repository: ghcr.io/umbrust/umbrust-worker
+    pullPolicy: IfNotPresent
+    tag: "0.1.0"
+  imagePullSecrets: []
+  nameOverride: ""
+  fullnameOverride: ""
+
+  serviceAccount:
+    create: true
+    annotations: {}
+    name: ""
+
+  podAnnotations: {}
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    fsGroup: 10001
+
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+
+  resources:
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+    requests:
+      cpu: 500m
+      memory: 512Mi
+
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Redis coordination cluster configuration
+redis:
+  enabled: true
+  host: "umbrust-redis-master"
+  port: 6379
+  streamKey: "umbrust:tasks:stream"
+  groupName: "umbrust-worker-group"
+  dlqKey: "umbrust:tasks:dlq"
+  bloomKey: "umbrust:dedup:bloom"
+  password: ""
+  existingSecret: ""
+  secretPasswordKey: "redis-password"
+
+# KEDA Autoscaling Configuration
+keda:
+  enabled: true
+  minReplicaCount: 1
+  maxReplicaCount: 50
+  pollingInterval: 15
+  cooldownPeriod: 300
+  streamTargetPendingCount: "50"
+
+# Prometheus Monitoring & ServiceMonitor
+metrics:
+  enabled: true
+  port: 9000
+  path: "/metrics"
+  serviceMonitor:
+    enabled: true
+    interval: 15s
+    scrapeTimeout: 10s
+    labels:
+      release: prometheus-stack

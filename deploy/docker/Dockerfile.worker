@@ -1,0 +1,53 @@
+# syntax=docker/dockerfile:1.4
+
+# Stage 1: Build stage
+FROM rust:1.80-bullseye AS builder
+
+WORKDIR /usr/src/umbrust
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    cmake \
+    pkg-config \
+    libssl-dev \
+    clang \
+    llvm \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+
+# Build standalone worker/cluster binary
+RUN cargo build --release --package umbrust-cli --bin umbrust
+
+# Stage 2: Runtime image (headless browser ready)
+FROM debian:bullseye-slim AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    chromium \
+    chromium-sandbox \
+    fonts-liberation \
+    libnss3 \
+    libxss1 \
+    libasound2 \
+    libatk-bridge2.0-0 \
+    libgtk-3-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -u 10001 -U -m -s /bin/bash umbrust
+
+WORKDIR /home/umbrust
+
+COPY --from=builder /usr/src/umbrust/target/release/umbrust /usr/local/bin/umbrust
+
+USER umbrust
+
+ENV RUST_LOG=info,umbrust=debug
+ENV METRICS_ADDR=0.0.0.0:9000
+
+EXPOSE 9000
+
+ENTRYPOINT ["/usr/local/bin/umbrust", "worker"]
+CMD ["--queue", "redis://localhost:6379", "--group", "umbrust-worker-group"]
