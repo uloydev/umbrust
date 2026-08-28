@@ -1,0 +1,31 @@
+[package]
+name = "umbrust-py"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[lib]
+name = "umbrust"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+umbrust-core = { path = "../umbrust-core" }
+umbrust-net = { path = "../umbrust-net" }
+umbrust-dom = { path = "../umbrust-dom" }
+umbrust-browser = { path = "../umbrust-browser" }
+umbrust-spider = { path = "../umbrust-spider" }
+umbrust-cluster = { path = "../umbrust-cluster" }
+
+tokio = { workspace = true }
+futures-util = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+url = { workspace = true }
+
+pyo3 = { workspace = true, features = ["extension-module", "macros", "abi3-py39"] }
+
