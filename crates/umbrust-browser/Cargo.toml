@@ -1,0 +1,25 @@
+[package]
+name = "umbrust-browser"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+umbrust-core = { path = "../umbrust-core" }
+tokio.workspace = true
+parking_lot.workspace = true
+sysinfo.workspace = true
+tracing.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+async-trait.workspace = true
+bytes.workspace = true
+tokio-tungstenite.workspace = true
+futures-util.workspace = true
+reqwest.workspace = true
+url.workspace = true
+chrono.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true
