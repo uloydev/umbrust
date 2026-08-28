@@ -1,0 +1,45 @@
+# Development Environment & System Dependencies
+target/
+**/*.rs.bk
+*.swp
+*~
+.DS_Store
+
+# IDE / Editor Configs
+.idea/
+.vscode/
+*.sublime-project
+*.sublime-workspace
+
+# Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Kilo & Agent Local State
+.kilo/agent-manager.json
+.kilo/cache/
+.kilo/tmp/
+.opencode/
+
+# Python packaging & wheels
+target/wheels/
+.venv/
+__pycache__/
+*.egg-info/
+
+# Test & Benchmark Artifacts
+*.profraw
+*.profdata
+cobertura.xml
+coverage/
+dumps/
+logs/
+*.log
+
+# Redis persistence artifacts
+dump.rdb
+appendonly.aof

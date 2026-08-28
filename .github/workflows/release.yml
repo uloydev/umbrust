@@ -1,0 +1,96 @@
+name: Release Cross-Platform Binaries & Python Wheels
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+jobs:
+  build-binaries:
+    name: Build Binary (${{ matrix.artifact_name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            artifact_name: umbrust-linux-amd64
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            artifact_name: umbrust-linux-arm64
+            use_cross: true
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            artifact_name: umbrust-macos-amd64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            artifact_name: umbrust-macos-arm64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact_name: umbrust-windows-amd64.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install cross
+        if: matrix.use_cross
+        run: cargo install cross --git https://github.com/cross-rs/cross
+
+      - name: Build CLI Binary
+        run: |
+          if [ "${{ matrix.use_cross }}" = "true" ]; then
+            cross build --release --target ${{ matrix.target }} --package umbrust-cli --bin umbrust
+          else
+            cargo build --release --target ${{ matrix.target }} --package umbrust-cli --bin umbrust
+          fi
+        shell: bash
+
+      - name: Upload Binary Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: |
+            target/${{ matrix.target }}/release/umbrust
+            target/${{ matrix.target }}/release/umbrust.exe
+
+  build-python-wheels:
+    name: Build Python Wheels (${{ matrix.target_name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            target_name: linux-amd64
+          - os: ubuntu-latest
+            target: aarch64-unknown-linux-gnu
+            target_name: linux-arm64
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            target_name: macos-amd64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            target_name: macos-arm64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            target_name: windows-amd64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: PyO3/maturin-action@v1
+        with:
+          target: ${{ matrix.target }}
+          args: --release --out dist --manifest-path crates/umbrust-py/Cargo.toml
+          sccache: 'true'
+          manylinux: auto
+
+      - name: Upload Wheel Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wheels-${{ matrix.target_name }}
+          path: dist/*

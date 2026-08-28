@@ -1,0 +1,10 @@
+# Cargo workspace & build configuration for Umbrust
+
+[build]
+target-dir = "target"
+
+[alias]
+chk = "check --workspace --all-targets"
+fmt-chk = "fmt --all -- --check"
+clippy-strict = "clippy --workspace --all-targets --all-features -- -D warnings"
+test-all = "test --workspace --all-targets -- --nocapture"

@@ -1,0 +1,85 @@
+name: CI & Quality Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-and-lint:
+    name: Lint & Code Standards
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Verify Formatting
+        run: cargo fmt --all -- --check
+
+      - name: Verify Documentation & Manifest Sync
+        run: |
+          bash scripts/check-doc-links.sh
+          bash scripts/check-env-sync.sh
+          bash scripts/check-docs-code-sync.sh
+
+      - name: Strict Clippy Checks
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+  test-matrix:
+    name: Test (${{ matrix.os }} - ${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            name: linux-amd64
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            name: macos-arm64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            name: windows-amd64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Start Valkey/Redis on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y redis-server
+          sudo systemctl start redis-server || true
+
+      - name: Run Test Suite
+        run: cargo test --workspace --all-targets --target ${{ matrix.target }}
+
+  coverage:
+    name: Code Coverage Gate (>=90%)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@cargo-llvm-cov
+
+      - name: Start Redis Server
+        run: |
+          sudo apt-get update && sudo apt-get install -y redis-server
+          sudo systemctl start redis-server || true
+
+      - name: Verify Line Coverage Gate
+        run: cargo llvm-cov --workspace --ignore-filename-regex "umbrust-py|main\.rs" --fail-under-lines 90
