@@ -1,0 +1,14 @@
+[package]
+name = "example-tls-antibot-fetch"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+umbrust-core = { path = "../../../crates/umbrust-core" }
+umbrust-net = { path = "../../../crates/umbrust-net" }
+umbrust-dom = { path = "../../../crates/umbrust-dom" }
+tokio = { workspace = true }
+anyhow = { workspace = true }

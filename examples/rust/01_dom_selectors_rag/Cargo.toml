@@ -1,0 +1,11 @@
+[package]
+name = "example-dom-selectors-rag"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+umbrust-dom = { path = "../../../crates/umbrust-dom" }
+anyhow = { workspace = true }

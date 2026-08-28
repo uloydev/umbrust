@@ -1,0 +1,16 @@
+[package]
+name = "example-enterprise-cluster-daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+umbrust-core = { path = "../../../crates/umbrust-core" }
+umbrust-cluster = { path = "../../../crates/umbrust-cluster" }
+umbrust-net = { path = "../../../crates/umbrust-net" }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }

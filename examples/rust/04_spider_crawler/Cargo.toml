@@ -1,0 +1,15 @@
+[package]
+name = "example-spider-crawler"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+umbrust-core = { path = "../../../crates/umbrust-core" }
+umbrust-spider = { path = "../../../crates/umbrust-spider" }
+umbrust-dom = { path = "../../../crates/umbrust-dom" }
+tokio = { workspace = true }
+serde_json = { workspace = true }
+anyhow = { workspace = true }

@@ -1,0 +1,18 @@
+[package]
+name = "example-financial-feed-ingestion"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+umbrust-core = { path = "../../../crates/umbrust-core" }
+umbrust-dom = { path = "../../../crates/umbrust-dom" }
+umbrust-net = { path = "../../../crates/umbrust-net" }
+tokio = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+validator = { workspace = true }
+chrono = { workspace = true }
+anyhow = { workspace = true }
