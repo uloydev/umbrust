@@ -1,0 +1,27 @@
+[package]
+name = "umbrust-net"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+umbrust-core = { path = "../umbrust-core" }
+parking_lot.workspace = true
+rustls = { workspace = true, features = ["ring"] }
+tokio-rustls.workspace = true
+hyper.workspace = true
+hyper-util.workspace = true
+http-body-util.workspace = true
+tokio.workspace = true
+async-trait.workspace = true
+tracing.workspace = true
+trust-dns-resolver.workspace = true
+bytes.workspace = true
+url.workspace = true
+reqwest.workspace = true
+webpki-roots.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true
+tokio = { workspace = true, features = ["full"] }
