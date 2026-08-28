@@ -1,0 +1,326 @@
+use crate::checkpoint::CrawlCheckpoint;
+use crate::proxy::ProxyPool;
+use crate::throttle::AutoThrottleEngine;
+use async_trait::async_trait;
+use fastbloom::BloomFilter;
+use futures_util::stream::{self, StreamExt};
+use parking_lot::RwLock;
+use serde_json::Value;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+use tracing::{error, info};
+use umbrust_core::error::UmbrustError;
+use umbrust_core::traits::{Fetcher, RawResponse, RequestSpec};
+use umbrust_dom::selector::Document;
+use url::Url;
+
+#[async_trait]
+pub trait Spider: Send + Sync {
+    fn name(&self) -> &str;
+    fn start_urls(&self) -> Vec<String>;
+    async fn parse(&self, response: RawResponse) -> Result<Vec<Value>, UmbrustError>;
+}
+
+#[derive(Clone)]
+pub struct CrawlPipelineConfig {
+    pub concurrency: usize,
+    pub throttle: Option<AutoThrottleEngine>,
+    pub proxy_pool: Option<ProxyPool>,
+    pub checkpoint: Option<CrawlCheckpoint>,
+    pub checkpoint_path: Option<PathBuf>,
+    pub checkpoint_interval: usize,
+    pub dedup_enabled: bool,
+}
+
+impl Default for CrawlPipelineConfig {
+    fn default() -> Self {
+        Self {
+            concurrency: 8,
+            throttle: None,
+            proxy_pool: None,
+            checkpoint: None,
+            checkpoint_path: None,
+            checkpoint_interval: 50,
+            dedup_enabled: true,
+        }
+    }
+}
+
+impl CrawlPipelineConfig {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_concurrency(mut self, concurrency: usize) -> Self {
+        self.concurrency = concurrency;
+        self
+    }
+
+    pub fn with_throttle(mut self, throttle: AutoThrottleEngine) -> Self {
+        self.throttle = Some(throttle);
+        self
+    }
+
+    pub fn with_proxy_pool(mut self, proxy_pool: ProxyPool) -> Self {
+        self.proxy_pool = Some(proxy_pool);
+        self
+    }
+
+    pub fn with_checkpoint(mut self, checkpoint: CrawlCheckpoint, path: PathBuf) -> Self {
+        self.checkpoint = Some(checkpoint);
+        self.checkpoint_path = Some(path);
+        self
+    }
+
+    pub fn with_dedup(mut self, enabled: bool) -> Self {
+        self.dedup_enabled = enabled;
+        self
+    }
+}
+
+pub struct CrawlEngine {
+    fetcher: Arc<dyn Fetcher>,
+    config: CrawlPipelineConfig,
+}
+
+impl CrawlEngine {
+    pub fn new(fetcher: Arc<dyn Fetcher>) -> Self {
+        Self {
+            fetcher,
+            config: CrawlPipelineConfig::default(),
+        }
+    }
+
+    pub fn with_config(fetcher: Arc<dyn Fetcher>, config: CrawlPipelineConfig) -> Self {
+        Self { fetcher, config }
+    }
+
+    pub fn with_concurrency(mut self, concurrency: usize) -> Self {
+        self.config.concurrency = concurrency;
+        self
+    }
+
+    pub fn with_throttle(mut self, throttle: AutoThrottleEngine) -> Self {
+        self.config.throttle = Some(throttle);
+        self
+    }
+
+    pub fn with_proxy_pool(mut self, proxy_pool: ProxyPool) -> Self {
+        self.config.proxy_pool = Some(proxy_pool);
+        self
+    }
+
+    pub async fn run<S: Spider>(&self, spider: &S) -> Result<Vec<Value>, UmbrustError> {
+        let mut urls = spider.start_urls();
+
+        // Restore pending URLs from checkpoint if available
+        if let Some(ref cp) = self.config.checkpoint {
+            if !cp.pending_urls.is_empty() {
+                urls = cp.pending_urls.clone();
+            }
+        }
+
+        let fetcher = self.fetcher.clone();
+        let throttle = self.config.throttle.clone();
+        let proxy_pool = self.config.proxy_pool.clone();
+
+        // FastBloom in-memory URL dedup
+        let num_items = urls.len().max(10_000);
+        let mut filter_inst = BloomFilter::with_false_pos(0.001).expected_items(num_items);
+
+        // Pre-populate filter with existing visited URLs from checkpoint
+        if let Some(ref cp) = self.config.checkpoint {
+            for visited in &cp.visited_urls {
+                filter_inst.insert(visited);
+            }
+        }
+
+        let bloom_filter = Arc::new(RwLock::new(filter_inst));
+        let dedup_active = self.config.dedup_enabled;
+
+        let results_stream = stream::iter(urls)
+            .map(|url| {
+                let f = fetcher.clone();
+                let th = throttle.clone();
+                let pp = proxy_pool.clone();
+                let bf = bloom_filter.clone();
+
+                async move {
+                    // 1. Dedup check
+                    if dedup_active {
+                        let is_seen = {
+                            let mut filter = bf.write();
+                            let seen = filter.contains(&url);
+                            if !seen {
+                                filter.insert(&url);
+                            }
+                            seen
+                        };
+                        if is_seen {
+                            return (url, None);
+                        }
+                    }
+
+                    // 2. Extract domain for AutoThrottle
+                    let domain = Url::parse(&url)
+                        .ok()
+                        .and_then(|u| u.domain().map(|d| d.to_string()))
+                        .unwrap_or_else(|| "default".to_string());
+
+                    // 3. Proxy selection
+                    let proxy = pp.as_ref().and_then(|p| p.acquire_healthy_proxy());
+
+                    // 4. Rate-limit wait
+                    if let Some(ref t) = th {
+                        t.acquire_slot(&domain).await;
+                    }
+
+                    // 5. Construct request
+                    let mut spec = RequestSpec::new(&url);
+                    if let Some(ref p_url) = proxy {
+                        spec = spec.with_proxy(p_url);
+                    }
+
+                    // 6. Fetch execution and latency feedback
+                    let start = Instant::now();
+                    let fetch_res = f.fetch(&spec).await;
+                    let latency = start.elapsed();
+
+                    match &fetch_res {
+                        Ok(resp) => {
+                            if let Some(ref t) = th {
+                                t.record_response(&domain, latency, resp.status);
+                            }
+                            if let (Some(ref p_pool), Some(ref p_url)) = (&pp, &proxy) {
+                                if resp.status < 500 && resp.status != 429 {
+                                    p_pool.record_proxy_success(p_url);
+                                } else {
+                                    p_pool.record_proxy_failure(p_url);
+                                }
+                            }
+                        }
+                        Err(_) => {
+                            if let Some(ref t) = th {
+                                t.record_response(&domain, latency, 500);
+                            }
+                            if let (Some(ref p_pool), Some(ref p_url)) = (&pp, &proxy) {
+                                p_pool.record_proxy_failure(p_url);
+                            }
+                        }
+                    }
+
+                    // 7. Concurrent Pipelined Parsing
+                    let parsed_res = match fetch_res {
+                        Ok(resp) => spider.parse(resp).await,
+                        Err(e) => Err(e),
+                    };
+
+                    (url, Some(parsed_res))
+                }
+            })
+            .buffer_unordered(self.config.concurrency);
+
+        let mut results = Vec::new();
+        let mut stream = Box::pin(results_stream);
+        let mut checkpoint = self
+            .config
+            .checkpoint
+            .clone()
+            .unwrap_or_else(|| CrawlCheckpoint::new(spider.name()));
+        let mut items_since_checkpoint = 0;
+
+        while let Some((url, parse_opt)) = stream.next().await {
+            if let Some(parse_res) = parse_opt {
+                checkpoint.visited_urls.insert(url.clone());
+                checkpoint.pending_urls.retain(|u| u != &url);
+
+                match parse_res {
+                    Ok(mut items) => {
+                        checkpoint.items_scraped += items.len();
+                        results.append(&mut items);
+                    }
+                    Err(e) => {
+                        error!(error = ?e, url = %url, "Spider processing failed for request");
+                    }
+                }
+
+                items_since_checkpoint += 1;
+                if items_since_checkpoint >= self.config.checkpoint_interval {
+                    if let Some(ref path) = self.config.checkpoint_path {
+                        let _ = checkpoint.save_to_file_async(path.clone()).await;
+                    }
+                    items_since_checkpoint = 0;
+                }
+            }
+        }
+
+        if let Some(ref path) = self.config.checkpoint_path {
+            let _ = checkpoint.save_to_file_async(path.clone()).await;
+        }
+
+        info!(
+            spider = spider.name(),
+            total_items = results.len(),
+            "Crawl pipeline finished"
+        );
+        Ok(results)
+    }
+}
+
+pub struct SitemapSpider {
+    pub name: String,
+    pub sitemap_url: String,
+}
+
+#[async_trait]
+impl Spider for SitemapSpider {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn start_urls(&self) -> Vec<String> {
+        vec![self.sitemap_url.clone()]
+    }
+
+    async fn parse(&self, response: RawResponse) -> Result<Vec<Value>, UmbrustError> {
+        let text = response.text_lossy();
+        let doc = Document::parse(&text).map_err(|e| UmbrustError::Spider(e.to_string()))?;
+        let locs = doc.css("loc").unwrap_or_default();
+
+        let items = locs
+            .into_iter()
+            .map(|url| serde_json::json!({ "url": url }))
+            .collect();
+
+        Ok(items)
+    }
+}
+
+pub struct ShopifySpider {
+    pub name: String,
+    pub domain: String,
+}
+
+#[async_trait]
+impl Spider for ShopifySpider {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn start_urls(&self) -> Vec<String> {
+        vec![format!("https://{}/products.json?limit=250", self.domain)]
+    }
+
+    async fn parse(&self, response: RawResponse) -> Result<Vec<Value>, UmbrustError> {
+        let text = response.text_lossy();
+        let parsed: Value = serde_json::from_str(&text)
+            .map_err(|e| UmbrustError::Spider(format!("Shopify JSON parse error: {e}")))?;
+
+        if let Some(products) = parsed.get("products").and_then(|p| p.as_array()) {
+            Ok(products.clone())
+        } else {
+            Ok(Vec::new())
+        }
+    }
+}

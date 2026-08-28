@@ -1,0 +1,26 @@
+[package]
+name = "umbrust-spider"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+umbrust-core = { path = "../umbrust-core" }
+umbrust-net = { path = "../umbrust-net" }
+umbrust-dom = { path = "../umbrust-dom" }
+tokio.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+async-trait.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+url.workspace = true
+regex.workspace = true
+chrono.workspace = true
+fastbloom.workspace = true
+futures-util.workspace = true
+bytes.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true
