@@ -1,0 +1,19 @@
+[package]
+name = "umbrust-cluster"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+umbrust-core = { path = "../umbrust-core" }
+tokio.workspace = true
+parking_lot.workspace = true
+async-trait.workspace = true
+redis.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+fastbloom.workspace = true
+chrono.workspace = true
+bytes.workspace = true
