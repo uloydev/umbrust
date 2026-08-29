@@ -1,0 +1,62 @@
+# syntax=docker/dockerfile:1.4
+
+# Stage 1: Build Frontend Assets
+FROM node:20-alpine AS frontend-builder
+WORKDIR /app/ui
+COPY crates/umbrust-ui/ui/package.json crates/umbrust-ui/ui/package-lock.json ./
+RUN npm ci
+COPY crates/umbrust-ui/ui ./
+RUN npm run build
+
+# Stage 2: Build Rust Fullstack Binary
+FROM rust:latest AS rust-builder
+WORKDIR /usr/src/umbrust
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    cmake \
+    pkg-config \
+    libssl-dev \
+    clang \
+    llvm \
+    ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY examples ./examples
+
+# Inject built frontend dist into embedded assets
+COPY --from=frontend-builder /app/ui/dist ./crates/umbrust-ui/ui/dist
+
+# Build release binary
+RUN cargo build --release --package umbrust-cli --bin umbrust
+
+# Stage 3: Runtime Image
+FROM debian:trixie-slim AS runtime
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates \
+    curl \
+    chromium \
+    chromium-sandbox \
+    fonts-liberation \
+    libnss3 \
+    libxss1 \
+    libasound2 \
+    libatk-bridge2.0-0 \
+    libgtk-3-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN useradd -u 10001 -U -m -s /bin/bash umbrust
+WORKDIR /home/umbrust
+
+COPY --from=rust-builder /usr/src/umbrust/target/release/umbrust /usr/local/bin/umbrust
+RUN chown -R umbrust:umbrust /home/umbrust
+
+USER umbrust
+EXPOSE 8080 9000
+
+ENV RUST_LOG=info,umbrust=debug
+
+ENTRYPOINT ["/usr/local/bin/umbrust"]
+CMD ["ui", "--host", "0.0.0.0", "--port", "8080"]

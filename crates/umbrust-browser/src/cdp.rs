@@ -162,6 +162,7 @@ impl CdpController {
                                                 as u16;
                                         let mime =
                                             params["response"]["mimeType"].as_str().unwrap_or("");
+                                        let req_id_str = params["requestId"].as_str().unwrap_or("");
                                         if mime.contains("json") || req_url.contains("/api/") {
                                             let mut headers_map = HashMap::new();
                                             if let Some(hdrs) =
@@ -180,7 +181,14 @@ impl CdpController {
                                                     method: "GET".to_string(),
                                                     status,
                                                     headers: headers_map,
-                                                    body: String::new(),
+                                                    body: if !req_id_str.is_empty() {
+                                                        format!(
+                                                            "{{\"requestId\":\"{}\"}}",
+                                                            req_id_str
+                                                        )
+                                                    } else {
+                                                        String::new()
+                                                    },
                                                     timestamp: chrono::Utc::now(),
                                                 },
                                             );
@@ -268,6 +276,15 @@ impl CdpController {
             .map_err(|_| BrowserError::CdpTimeout {
                 method: "Runtime.evaluate".to_string(),
             })?
+    }
+
+    pub async fn get_rendered_content(&self) -> Result<String, BrowserError> {
+        let val = self
+            .evaluate_expression("document.documentElement.outerHTML")
+            .await?;
+        val.as_str().map(|s| s.to_string()).ok_or_else(|| {
+            BrowserError::CdpError("Failed to extract rendered outerHTML from page".to_string())
+        })
     }
 
     pub async fn dispatch_mouse_click(&self, x: f64, y: f64) -> Result<(), BrowserError> {

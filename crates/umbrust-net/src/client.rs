@@ -19,14 +19,19 @@ pub struct BoringTlsFetcher {
 impl BoringTlsFetcher {
     pub fn new(profile_type: FingerprintProfile) -> Self {
         ensure_crypto_provider();
-        let client = reqwest::Client::builder()
+        let profile = BrowserProfile::for_fingerprint(profile_type);
+        let mut builder = reqwest::Client::builder()
             .pool_max_idle_per_host(32)
-            .tcp_nodelay(true)
-            .build()
-            .unwrap_or_default();
+            .tcp_nodelay(true);
+
+        if let Ok(tls_config) = profile.build_tls_client_config() {
+            builder = builder.use_preconfigured_tls(tls_config);
+        }
+
+        let client = builder.build().unwrap_or_default();
 
         Self {
-            profile: BrowserProfile::for_fingerprint(profile_type),
+            profile,
             client,
             proxy_clients: Arc::new(RwLock::new(HashMap::new())),
         }
@@ -50,11 +55,17 @@ impl BoringTlsFetcher {
 
         let proxy = reqwest::Proxy::all(proxy_str)
             .map_err(|e| TransportError::RequestFailed(format!("Invalid proxy: {e}")))?;
-        let new_client = reqwest::Client::builder()
+        let mut builder = reqwest::Client::builder()
             .proxy(proxy)
             .timeout(timeout)
             .pool_max_idle_per_host(16)
-            .tcp_nodelay(true)
+            .tcp_nodelay(true);
+
+        if let Ok(tls_config) = self.profile.build_tls_client_config() {
+            builder = builder.use_preconfigured_tls(tls_config);
+        }
+
+        let new_client = builder
             .build()
             .map_err(|e| TransportError::RequestFailed(e.to_string()))?;
 

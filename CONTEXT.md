@@ -63,3 +63,15 @@ _Avoid_: error log, discard bin
 **Two-Tier Deduplication Filter**:
 Hierarchical URL deduplication combining a local in-memory FastBloom pre-filter with a central Redis Bloom cluster to eliminate redundant network round-trips.
 _Avoid_: local cache, visited set
+
+**BoringSSL Transport Engine**:
+Low-level TLS & HTTP/2 transport mimicking browser ClientHello extensions, cipher order, ALPN, and JA4 signatures.
+_Avoid_: reqwest client, http wrapper
+
+**SIMD Relocation Engine**:
+Vectorized element distance computation using AVX2/NEON intrinsics over structural node fingerprints.
+_Avoid_: loop comparison, scalar distance
+
+**PyAsyncio Bridge**:
+Zero-copy PyO3 async binding exposing Tokio futures directly to Python `asyncio` event loops.
+_Avoid_: thread pool wrapper, blocking python bridge

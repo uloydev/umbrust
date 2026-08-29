@@ -36,3 +36,6 @@ bytes.workspace = true
 url.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
+
+[dev-dependencies]
+wiremock.workspace = true

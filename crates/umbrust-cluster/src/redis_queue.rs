@@ -218,29 +218,46 @@ impl RedisClusterQueue {
     ) -> Result<Vec<(String, RequestSpec)>, UmbrustError> {
         let mut conn = self.connection.clone();
         let min_idle_ms = min_idle_time.as_millis() as u64;
-
-        let claim_res: Value = redis::cmd("XAUTOCLAIM")
-            .arg(queue_name)
-            .arg(&self.config.consumer_group)
-            .arg(consumer_id)
-            .arg(min_idle_ms)
-            .arg("0-0")
-            .arg("COUNT")
-            .arg(50)
-            .query_async(&mut conn)
-            .await
-            .map_err(|e| ClusterError::Redis(e.to_string()))?;
-
-        let parsed_items = parse_xautoclaim_response(&claim_res);
+        let mut cursor = "0-0".to_string();
         let mut reclaimed = Vec::new();
 
-        for item in parsed_items {
-            match item.result {
-                Ok(spec) => reclaimed.push((item.task_id, spec)),
-                Err(err_msg) => {
-                    self.handle_poisoned_task(queue_name, &item.task_id, &err_msg)
-                        .await?;
+        // Drain up to 200 stale tasks paginating with cursor
+        for _ in 0..4 {
+            let claim_res: Value = redis::cmd("XAUTOCLAIM")
+                .arg(queue_name)
+                .arg(&self.config.consumer_group)
+                .arg(consumer_id)
+                .arg(min_idle_ms)
+                .arg(&cursor)
+                .arg("COUNT")
+                .arg(50)
+                .query_async(&mut conn)
+                .await
+                .map_err(|e| ClusterError::Redis(e.to_string()))?;
+
+            if let Value::Bulk(ref items) = claim_res {
+                if let Some(Value::Data(ref next_cursor_bytes)) = items.first() {
+                    cursor = String::from_utf8_lossy(next_cursor_bytes).to_string();
                 }
+            }
+
+            let parsed_items = parse_xautoclaim_response(&claim_res);
+            if parsed_items.is_empty() {
+                break;
+            }
+
+            for item in parsed_items {
+                match item.result {
+                    Ok(spec) => reclaimed.push((item.task_id, spec)),
+                    Err(err_msg) => {
+                        self.handle_poisoned_task(queue_name, &item.task_id, &err_msg)
+                            .await?;
+                    }
+                }
+            }
+
+            if cursor == "0-0" || cursor.is_empty() {
+                break;
             }
         }
 

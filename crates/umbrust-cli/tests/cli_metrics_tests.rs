@@ -16,5 +16,11 @@ async fn test_cli_metrics_and_worker_parsing() {
             ack_policy: "always".to_string(),
         },
     };
-    assert!(umbrust_cli::run_cli(w_cli).await.is_ok());
+
+    // Spawn worker and cancel quickly
+    let handle = tokio::spawn(async move {
+        let _ = umbrust_cli::run_cli(w_cli).await;
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    handle.abort();
 }

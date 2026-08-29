@@ -3,7 +3,7 @@ use crate::proxy::ProxyPool;
 use crate::throttle::AutoThrottleEngine;
 use async_trait::async_trait;
 use fastbloom::BloomFilter;
-use futures_util::stream::{self, StreamExt};
+use futures_util::stream::StreamExt;
 use parking_lot::RwLock;
 use serde_json::Value;
 use std::path::PathBuf;
@@ -112,12 +112,12 @@ impl CrawlEngine {
     }
 
     pub async fn run<S: Spider>(&self, spider: &S) -> Result<Vec<Value>, UmbrustError> {
-        let mut urls = spider.start_urls();
+        let mut initial_urls = spider.start_urls();
 
         // Restore pending URLs from checkpoint if available
         if let Some(ref cp) = self.config.checkpoint {
             if !cp.pending_urls.is_empty() {
-                urls = cp.pending_urls.clone();
+                initial_urls = cp.pending_urls.clone();
             }
         }
 
@@ -126,7 +126,7 @@ impl CrawlEngine {
         let proxy_pool = self.config.proxy_pool.clone();
 
         // FastBloom in-memory URL dedup
-        let num_items = urls.len().max(10_000);
+        let num_items = initial_urls.len().max(10_000);
         let mut filter_inst = BloomFilter::with_false_pos(0.001).expected_items(num_items);
 
         // Pre-populate filter with existing visited URLs from checkpoint
@@ -139,90 +139,21 @@ impl CrawlEngine {
         let bloom_filter = Arc::new(RwLock::new(filter_inst));
         let dedup_active = self.config.dedup_enabled;
 
-        let results_stream = stream::iter(urls)
-            .map(|url| {
-                let f = fetcher.clone();
-                let th = throttle.clone();
-                let pp = proxy_pool.clone();
-                let bf = bloom_filter.clone();
-
-                async move {
-                    // 1. Dedup check
-                    if dedup_active {
-                        let is_seen = {
-                            let mut filter = bf.write();
-                            let seen = filter.contains(&url);
-                            if !seen {
-                                filter.insert(&url);
-                            }
-                            seen
-                        };
-                        if is_seen {
-                            return (url, None);
-                        }
-                    }
-
-                    // 2. Extract domain for AutoThrottle
-                    let domain = Url::parse(&url)
-                        .ok()
-                        .and_then(|u| u.domain().map(|d| d.to_string()))
-                        .unwrap_or_else(|| "default".to_string());
-
-                    // 3. Proxy selection
-                    let proxy = pp.as_ref().and_then(|p| p.acquire_healthy_proxy());
-
-                    // 4. Rate-limit wait
-                    if let Some(ref t) = th {
-                        t.acquire_slot(&domain).await;
-                    }
-
-                    // 5. Construct request
-                    let mut spec = RequestSpec::new(&url);
-                    if let Some(ref p_url) = proxy {
-                        spec = spec.with_proxy(p_url);
-                    }
-
-                    // 6. Fetch execution and latency feedback
-                    let start = Instant::now();
-                    let fetch_res = f.fetch(&spec).await;
-                    let latency = start.elapsed();
-
-                    match &fetch_res {
-                        Ok(resp) => {
-                            if let Some(ref t) = th {
-                                t.record_response(&domain, latency, resp.status);
-                            }
-                            if let (Some(ref p_pool), Some(ref p_url)) = (&pp, &proxy) {
-                                if resp.status < 500 && resp.status != 429 {
-                                    p_pool.record_proxy_success(p_url);
-                                } else {
-                                    p_pool.record_proxy_failure(p_url);
-                                }
-                            }
-                        }
-                        Err(_) => {
-                            if let Some(ref t) = th {
-                                t.record_response(&domain, latency, 500);
-                            }
-                            if let (Some(ref p_pool), Some(ref p_url)) = (&pp, &proxy) {
-                                p_pool.record_proxy_failure(p_url);
-                            }
-                        }
-                    }
-
-                    // 7. Concurrent Pipelined Parsing
-                    let parsed_res = match fetch_res {
-                        Ok(resp) => spider.parse(resp).await,
-                        Err(e) => Err(e),
-                    };
-
-                    (url, Some(parsed_res))
+        // Dynamic work queue for recursive crawling
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<String>();
+        for url in initial_urls {
+            if dedup_active {
+                let mut filter = bloom_filter.write();
+                if !filter.contains(&url) {
+                    filter.insert(&url);
+                    let _ = tx.send(url);
                 }
-            })
-            .buffer_unordered(self.config.concurrency);
+            } else {
+                let _ = tx.send(url);
+            }
+        }
 
         let mut results = Vec::new();
-        let mut stream = Box::pin(results_stream);
         let mut checkpoint = self
             .config
             .checkpoint
@@ -230,18 +161,127 @@ impl CrawlEngine {
             .unwrap_or_else(|| CrawlCheckpoint::new(spider.name()));
         let mut items_since_checkpoint = 0;
 
-        while let Some((url, parse_opt)) = stream.next().await {
-            if let Some(parse_res) = parse_opt {
+        let mut active_tasks = 0usize;
+        let mut in_flight_futures = futures_util::stream::FuturesUnordered::new();
+
+        loop {
+            // Fill available concurrency slots from channel
+            while active_tasks < self.config.concurrency {
+                match rx.try_recv() {
+                    Ok(url) => {
+                        let f = fetcher.clone();
+                        let th = throttle.clone();
+                        let pp = proxy_pool.clone();
+
+                        active_tasks += 1;
+                        in_flight_futures.push(async move {
+                            // Extract domain for AutoThrottle
+                            let domain = Url::parse(&url)
+                                .ok()
+                                .and_then(|u| u.domain().map(|d| d.to_string()))
+                                .unwrap_or_else(|| "default".to_string());
+
+                            // Proxy selection
+                            let proxy = pp.as_ref().and_then(|p| p.acquire_healthy_proxy());
+
+                            // Rate-limit wait
+                            if let Some(ref t) = th {
+                                t.acquire_slot(&domain).await;
+                            }
+
+                            // Construct request
+                            let mut spec = RequestSpec::new(&url);
+                            if let Some(ref p_url) = proxy {
+                                spec = spec.with_proxy(p_url);
+                            }
+
+                            // Fetch execution and latency feedback
+                            let start = Instant::now();
+                            let fetch_res = f.fetch(&spec).await;
+                            let latency = start.elapsed();
+
+                            match &fetch_res {
+                                Ok(resp) => {
+                                    if let Some(ref t) = th {
+                                        t.record_response(&domain, latency, resp.status);
+                                    }
+                                    if let (Some(ref p_pool), Some(ref p_url)) = (&pp, &proxy) {
+                                        if resp.status < 500 && resp.status != 429 {
+                                            p_pool.record_proxy_success(p_url);
+                                        } else {
+                                            p_pool.record_proxy_failure(p_url);
+                                        }
+                                    }
+                                }
+                                Err(_) => {
+                                    if let Some(ref t) = th {
+                                        t.record_response(&domain, latency, 500);
+                                    }
+                                    if let (Some(ref p_pool), Some(ref p_url)) = (&pp, &proxy) {
+                                        p_pool.record_proxy_failure(p_url);
+                                    }
+                                }
+                            }
+
+                            (url, fetch_res)
+                        });
+                    }
+                    Err(tokio::sync::mpsc::error::TryRecvError::Empty) => {
+                        break;
+                    }
+                    Err(tokio::sync::mpsc::error::TryRecvError::Disconnected) => {
+                        break;
+                    }
+                }
+            }
+
+            if active_tasks == 0 {
+                // All tasks complete and channel empty
+                break;
+            }
+
+            // Await next completed fetch
+            if let Some((url, fetch_res)) = in_flight_futures.next().await {
+                active_tasks -= 1;
                 checkpoint.visited_urls.insert(url.clone());
                 checkpoint.pending_urls.retain(|u| u != &url);
 
-                match parse_res {
-                    Ok(mut items) => {
-                        checkpoint.items_scraped += items.len();
-                        results.append(&mut items);
-                    }
+                match fetch_res {
+                    Ok(resp) => match spider.parse(resp).await {
+                        Ok(mut items) => {
+                            for item in &items {
+                                // Feed discovered recursive links back into queue
+                                if let Some(follow_url) =
+                                    item.get("_follow").and_then(|v| v.as_str())
+                                {
+                                    let follow_str = follow_url.to_string();
+                                    let should_crawl = if dedup_active {
+                                        let mut filter = bloom_filter.write();
+                                        if !filter.contains(&follow_str) {
+                                            filter.insert(&follow_str);
+                                            true
+                                        } else {
+                                            false
+                                        }
+                                    } else {
+                                        true
+                                    };
+
+                                    if should_crawl {
+                                        let _ = tx.send(follow_str);
+                                    }
+                                }
+                            }
+
+                            checkpoint.items_scraped += items.len();
+                            results.append(&mut items);
+                        }
+                        Err(e) => {
+                            error!(error = ?e, url = %url, "Spider parsing failed for response");
+                        }
+                    },
                     Err(e) => {
-                        error!(error = ?e, url = %url, "Spider processing failed for request");
+                        error!(error = ?e, url = %url, "Spider fetch failed for request");
                     }
                 }
 

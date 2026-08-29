@@ -1,3 +1,4 @@
+use crate::simd::compute_vector_distances_simd;
 use scraper::{ElementRef, Html};
 use serde::{Deserialize, Serialize};
 use umbrust_core::error::ExtractionError;
@@ -28,6 +29,14 @@ pub struct ElementFingerprint {
 }
 
 impl ElementFingerprint {
+    pub fn to_vector(&self) -> [f32; 4] {
+        let tag_hash = (self.tag.len() as f32) % 10.0;
+        let depth = (self.path_depth as f32) / 10.0;
+        let sibling = (self.sibling_index as f32) / 10.0;
+        let text = (self.text_len as f32) / 100.0;
+        [tag_hash, depth, sibling, text]
+    }
+
     pub fn distance(&self, other: &ElementFingerprint) -> f64 {
         let tag_penalty = if self.tag.eq_ignore_ascii_case(&other.tag) {
             0.0
@@ -76,8 +85,9 @@ impl RelocationEngine {
             std::str::from_utf8(html).map_err(|e| ExtractionError::ParseFailed(e.to_string()))?;
 
         let doc = Html::parse_fragment(html_str);
-        let mut best_match: Option<(String, f64)> = None;
-        let mut highest_sim: f64 = 0.0;
+        let mut candidates = Vec::new();
+        let mut node_texts = Vec::new();
+        let mut candidate_fps = Vec::new();
 
         for (idx, elem) in doc
             .root_element()
@@ -98,7 +108,45 @@ impl RelocationEngine {
                 attributes: attrs,
             };
 
-            let sim = target_fp.similarity(&candidate_fp);
+            candidates.push(candidate_fp.to_vector());
+            node_texts.push(inner_text);
+            candidate_fps.push(candidate_fp);
+        }
+
+        if candidates.is_empty() {
+            return Err(ExtractionError::SimilarityThresholdUnmet {
+                actual: 0.0,
+                required: min_similarity,
+            });
+        }
+
+        // SIMD batch distance evaluation
+        let target_vec = target_fp.to_vector();
+        let mut simd_distances = vec![0.0f32; candidates.len()];
+        compute_vector_distances_simd(&target_vec, &candidates, &mut simd_distances);
+
+        let mut best_match: Option<(String, f64)> = None;
+        let mut highest_sim: f64 = 0.0;
+
+        for (idx, cand_fp) in candidate_fps.iter().enumerate() {
+            // Incorporate fast SIMD distance with precise attribute comparison
+            let base_sim = (1.0 - simd_distances[idx] as f64).clamp(0.0, 1.0);
+            let attr_penalty = if !target_fp.attributes.is_empty() && !cand_fp.attributes.is_empty()
+            {
+                let shared = target_fp
+                    .attributes
+                    .iter()
+                    .filter(|a| cand_fp.attributes.contains(a))
+                    .count();
+                let total = target_fp.attributes.len().max(cand_fp.attributes.len());
+                (1.0 - (shared as f64 / total as f64)) * 0.15
+            } else if target_fp.attributes.is_empty() && cand_fp.attributes.is_empty() {
+                0.0
+            } else {
+                0.15
+            };
+
+            let sim = (base_sim - attr_penalty).clamp(0.0, 1.0);
             if sim > highest_sim {
                 highest_sim = sim;
             }
@@ -106,10 +154,10 @@ impl RelocationEngine {
             if sim >= min_similarity {
                 match &best_match {
                     Some((_, score)) if sim > *score => {
-                        best_match = Some((inner_text, sim));
+                        best_match = Some((node_texts[idx].clone(), sim));
                     }
                     None => {
-                        best_match = Some((inner_text, sim));
+                        best_match = Some((node_texts[idx].clone(), sim));
                     }
                     _ => {}
                 }

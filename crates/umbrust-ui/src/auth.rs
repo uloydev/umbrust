@@ -17,6 +17,8 @@ pub struct Claims {
     pub sub: String, // User ID (Uuid string)
     pub email: String,
     pub role: UserRole,
+    pub iss: String,
+    pub aud: String,
     pub exp: usize,
 }
 
@@ -57,7 +59,7 @@ impl AuthManager {
         role: UserRole,
     ) -> Result<String, StudioError> {
         let exp = Utc::now()
-            .checked_add_signed(Duration::days(7))
+            .checked_add_signed(Duration::hours(24))
             .expect("valid timestamp")
             .timestamp() as usize;
 
@@ -65,6 +67,8 @@ impl AuthManager {
             sub: user_id.to_string(),
             email: email.to_string(),
             role,
+            iss: "umbrust-studio".to_string(),
+            aud: "umbrust-users".to_string(),
             exp,
         };
 
@@ -77,10 +81,14 @@ impl AuthManager {
     }
 
     pub fn decode_jwt(&self, token: &str) -> Result<Claims, StudioError> {
+        let mut validation = Validation::default();
+        validation.set_issuer(&["umbrust-studio"]);
+        validation.set_audience(&["umbrust-users"]);
+
         decode::<Claims>(
             token,
             &DecodingKey::from_secret(self.jwt_secret.as_bytes()),
-            &Validation::default(),
+            &validation,
         )
         .map(|data| data.claims)
         .map_err(|_| StudioError::Auth("Invalid or expired token".into()))

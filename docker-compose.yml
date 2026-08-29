@@ -1,16 +1,52 @@
 services:
+  # Embedded Web Studio & Control Plane
+  studio:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.studio
+    container_name: umbrust-studio
+    ports:
+      - "8080:8080"
+    environment:
+      - RUST_LOG=info,umbrust=debug
+      - UMBRUST_STUDIO_HOST=0.0.0.0
+      - UMBRUST_STUDIO_PORT=8080
+      - UMBRUST_STUDIO_REDIS_URL=redis://redis:6379/0
+      - UMBRUST_STUDIO_DATABASE_URL=sqlite:///home/umbrust/studio.db?mode=rwc
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Distributed Worker Pool Node
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile.studio
+    container_name: umbrust-worker-1
+    command: ["worker", "--redis", "redis://redis:6379/0", "--queue", "umbrust:jobs:pending", "--group", "umbrust:workers"]
+    environment:
+      - RUST_LOG=info,umbrust=debug
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Cluster Queue (Redis 7 Streams)
   redis:
     image: redis:7-alpine
     container_name: umbrust-redis
     ports:
-      - "6379:6379"
+      - "16379:6379"
     command: redis-server --save "" --appendonly no
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
+    restart: unless-stopped
 
+  # Telemetry & Metrics
   prometheus:
     image: prom/prometheus:latest
     container_name: umbrust-prometheus
@@ -18,7 +54,9 @@ services:
       - "9090:9090"
     volumes:
       - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    restart: unless-stopped
 
+  # Distributed Tracing (Jaeger)
   jaeger:
     image: jaegertracing/all-in-one:latest
     container_name: umbrust-jaeger
@@ -28,3 +66,4 @@ services:
       - "4318:4318"
     environment:
       - LOG_LEVEL=debug
+    restart: unless-stopped

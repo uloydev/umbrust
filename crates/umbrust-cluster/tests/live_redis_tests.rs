@@ -34,7 +34,7 @@ impl Drop for TestRedisServer {
 
 #[tokio::test]
 async fn test_live_redis_cluster_queue_and_bloom() {
-    let port = 16379;
+    let port = 16383;
     let _server = match TestRedisServer::start(port) {
         Some(s) => s,
         None => return,

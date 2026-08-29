@@ -1,0 +1,172 @@
+import React from 'react';
+import { 
+  ShieldAlert, 
+  AlertTriangle, 
+  RefreshCw, 
+  Trash2, 
+  Check, 
+  Bot
+} from 'lucide-react';
+import { DLQTask } from '../types.ts';
+
+const initialDlqTasks: DLQTask[] = [
+  {
+    id: 'dlq-1',
+    task_id: 'task-dlq-90148',
+    url: 'https://store.example.com/restricted-catalog/sku-9941',
+    spider_id: 'sp-shopify-01',
+    attempts: 5,
+    max_attempts: 5,
+    reason: 'Cloudflare Turnstile Verification Interception (CDP Solver Required)',
+    quarantined_at: '14m ago',
+    payload_json: '{\n  "sku": "sku-9941",\n  "category": "apparel",\n  "proxy_exit": "AP-East"\n}',
+  },
+  {
+    id: 'dlq-2',
+    task_id: 'task-dlq-90152',
+    url: 'https://securities.firm.internal/filings/doc-8120',
+    spider_id: 'sp-edgar-02',
+    attempts: 5,
+    max_attempts: 5,
+    reason: 'HTTP 429 Too Many Requests (Rate Limit Quota Exceeded on Provider OxyLabs)',
+    quarantined_at: '32m ago',
+    payload_json: '{\n  "filing_type": "10-K",\n  "year": 2025\n}',
+  },
+];
+
+export function DlqView() {
+  const [tasks, setTasks] = React.useState<DLQTask[]>(initialDlqTasks);
+  const [requeuingId, setRequeuingId] = React.useState<string | null>(null);
+  const [purgedMessage, setPurgedMessage] = React.useState<string | null>(null);
+
+  const handleRequeue = (id: string) => {
+    setRequeuingId(id);
+    setTimeout(() => {
+      setTasks((prev) => prev.filter((t) => t.id !== id));
+      setRequeuingId(null);
+      setPurgedMessage(`Task ${id} re-queued with Supervised CDP Chromium Solver.`);
+      setTimeout(() => setPurgedMessage(null), 3000);
+    }, 600);
+  };
+
+  const handlePurge = (id: string) => {
+    setTasks((prev) => prev.filter((t) => t.id !== id));
+  };
+
+  const handlePurgeAll = () => {
+    setTasks([]);
+    setPurgedMessage('All quarantined DLQ tasks purged from Redis Pending Entry List.');
+    setTimeout(() => setPurgedMessage(null), 3000);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header & Overview */}
+      <div className="bg-[#1B2336] p-6 rounded-lg border border-[#475569]/40 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 className="font-mono text-sm font-bold text-[#EF4444] flex items-center gap-2">
+              <ShieldAlert className="w-4 h-4" />
+              Dead Letter Queue (DLQ) Quarantined Task Supervision
+            </h3>
+            <p className="text-xs text-[#94A3B8] font-sans mt-0.5">
+              Tasks exceeding retry backoff budgets or intercepted by anti-bot walls stored in <code className="text-[#F8FAFC] font-mono">umbrust:jobs:dlq</code>
+            </p>
+          </div>
+          {tasks.length > 0 && (
+            <button
+              onClick={handlePurgeAll}
+              className="px-3.5 py-1.5 bg-[#EF4444] hover:bg-[#EF4444]/90 text-white rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Purge All Quarantined ({tasks.length})
+            </button>
+          )}
+        </div>
+
+        {purgedMessage && (
+          <div className="bg-[#22C55E]/10 border border-[#22C55E]/40 text-[#22C55E] px-4 py-2 rounded text-xs font-mono flex items-center gap-2">
+            <Check className="w-4 h-4" />
+            <span>{purgedMessage}</span>
+          </div>
+        )}
+      </div>
+
+      {/* Task Cards */}
+      {tasks.length === 0 ? (
+        <div className="bg-[#1B2336] p-12 rounded-lg border border-[#475569]/40 text-center space-y-3">
+          <div className="w-12 h-12 rounded-full bg-[#22C55E]/10 text-[#22C55E] flex items-center justify-center mx-auto">
+            <Check className="w-6 h-6" />
+          </div>
+          <h4 className="font-mono text-sm font-bold text-[#F8FAFC]">DLQ is Empty</h4>
+          <p className="text-xs text-[#94A3B8] max-w-md mx-auto">
+            Zero tasks are currently quarantined. All distributed Tokio crawler workers are operating within nominal retry thresholds.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {tasks.map((task) => (
+            <div
+              key={task.id}
+              className="bg-[#090D16] p-5 rounded-lg border border-[#EF4444]/40 font-mono text-xs space-y-3 shadow-lg"
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#475569]/30 pb-3">
+                <div className="flex items-center gap-2 text-[#EF4444] font-bold">
+                  <AlertTriangle className="w-4 h-4" />
+                  <span>{task.task_id}</span>
+                  <span className="text-[10px] bg-[#EF4444]/10 text-[#EF4444] px-2 py-0.5 rounded border border-[#EF4444]/30">
+                    ATTEMPTS: {task.attempts}/{task.max_attempts}
+                  </span>
+                </div>
+                <div className="text-[11px] text-[#94A3B8]">
+                  Spider: <strong className="text-[#F8FAFC]">{task.spider_id}</strong> | Quarantined: {task.quarantined_at}
+                </div>
+              </div>
+
+              <div>
+                <span className="text-[#94A3B8] text-[11px]">TARGET URL:</span>
+                <div className="text-[#F8FAFC] font-bold break-all">{task.url}</div>
+              </div>
+
+              <div>
+                <span className="text-[#94A3B8] text-[11px]">INTERCEPTION / FAILURE REASON:</span>
+                <div className="text-amber-300 bg-amber-950/30 p-2 rounded border border-amber-800/40 text-[11px] mt-1">
+                  {task.reason}
+                </div>
+              </div>
+
+              {task.payload_json && (
+                <div>
+                  <span className="text-[#94A3B8] text-[11px]">SAVED TASK CONTEXT (JSON):</span>
+                  <pre className="bg-[#131B2E] p-2.5 rounded border border-[#475569]/30 text-[11px] text-[#F8FAFC] overflow-x-auto mt-1">
+                    {task.payload_json}
+                  </pre>
+                </div>
+              )}
+
+              <div className="pt-2 flex flex-wrap gap-2 justify-end border-t border-[#475569]/30">
+                <button
+                  onClick={() => handleRequeue(task.id)}
+                  disabled={requeuingId === task.id}
+                  className="px-3 py-1.5 bg-[#22C55E] hover:bg-[#22C55E]/90 text-[#0F172A] rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  {requeuingId === task.id ? (
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Bot className="w-3.5 h-3.5" />
+                  )}
+                  Re-queue with Supervised CDP Solver
+                </button>
+                <button
+                  onClick={() => handlePurge(task.id)}
+                  className="px-3 py-1.5 bg-[#334155] hover:bg-[#475569] text-[#F8FAFC] rounded text-xs font-mono transition-colors flex items-center gap-1"
+                >
+                  <Trash2 className="w-3.5 h-3.5 text-red-400" /> Purge
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

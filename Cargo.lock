@@ -4767,6 +4767,7 @@ dependencies = [
  "umbrust-ui",
  "url",
  "validator",
+ "wiremock",
 ]
 
 [[package]]
@@ -4908,6 +4909,7 @@ dependencies = [
  "umbrust-dom",
  "umbrust-net",
  "umbrust-spider",
+ "url",
  "uuid",
  "wiremock",
 ]

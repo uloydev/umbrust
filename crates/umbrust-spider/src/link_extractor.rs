@@ -1,6 +1,13 @@
 use regex::Regex;
 use std::collections::HashSet;
+use std::sync::OnceLock;
 use url::Url;
+
+static HREF_REGEX: OnceLock<Regex> = OnceLock::new();
+
+fn get_href_regex() -> &'static Regex {
+    HREF_REGEX.get_or_init(|| Regex::new(r#"href\s*=\s*["']([^"']+)["']"#).unwrap())
+}
 
 #[derive(Clone)]
 pub struct LinkExtractor {
@@ -58,7 +65,7 @@ impl LinkExtractor {
         };
 
         let mut extracted = Vec::new();
-        let href_re = Regex::new(r#"href\s*=\s*["']([^"']+)["']"#).unwrap();
+        let href_re = get_href_regex();
 
         for cap in href_re.captures_iter(html_body) {
             if let Some(href_match) = cap.get(1) {

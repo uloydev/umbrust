@@ -122,8 +122,15 @@ impl ProcessLauncher for ChromiumLauncher {
         id: usize,
         config: &BrowserPoolConfig,
     ) -> Result<LaunchedProcess, BrowserError> {
-        let slot_offset = (id % 100) as u16;
-        let cdp_port = 9222 + slot_offset;
+        // Bind to ephemeral port to eliminate port collisions
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")
+            .map_err(|e| BrowserError::LaunchFailed(format!("Failed to bind free port: {e}")))?;
+        let cdp_port = listener
+            .local_addr()
+            .map_err(|e| BrowserError::LaunchFailed(e.to_string()))?
+            .port();
+        drop(listener);
+
         let user_data_dir = std::env::temp_dir().join(format!(
             "umbrust-chrome-worker-{}-{}",
             id,
@@ -359,8 +366,12 @@ impl<'a> Drop for BrowserLease<'a> {
             if worker.is_healthy(&mut sys) {
                 workers.push(worker);
             } else {
+                if let Some(mut child) = worker.child.take() {
+                    let _ = child.start_kill();
+                }
+                let udir = worker.user_data_dir.clone();
                 tokio::spawn(async move {
-                    worker.terminate().await;
+                    let _ = std::fs::remove_dir_all(&udir);
                 });
             }
         }

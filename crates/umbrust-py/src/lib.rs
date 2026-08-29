@@ -216,6 +216,7 @@ impl PyEngine {
     #[pyo3(signature = (url, headers = None, timeout_secs = 30))]
     pub fn fetch(
         &self,
+        py: Python<'_>,
         url: &str,
         headers: Option<HashMap<String, String>>,
         timeout_secs: u64,
@@ -231,11 +232,9 @@ impl PyEngine {
         let fetcher = self.fetcher.clone();
         let rt = self.runtime.clone();
 
-        let raw_res =
-            std::thread::spawn(move || rt.block_on(async move { fetcher.fetch(&spec).await }))
-                .join()
-                .map_err(|_| PyRuntimeError::new_err("Fetch thread panicked"))?
-                .map_err(|e| PyRuntimeError::new_err(format!("Fetch error: {e}")))?;
+        let raw_res = py
+            .allow_threads(move || rt.block_on(async move { fetcher.fetch(&spec).await }))
+            .map_err(|e| PyRuntimeError::new_err(format!("Fetch error: {e}")))?;
 
         let text = String::from_utf8_lossy(&raw_res.body).to_string();
 
@@ -253,13 +252,22 @@ impl PyEngine {
         })
     }
 
-    /// Fetch multiple URLs concurrently across Tokio threads
+    /// Fetch multiple URLs concurrently across Tokio threads releasing the GIL
     #[pyo3(signature = (urls, concurrency = 8))]
-    pub fn fetch_batch(&self, urls: Vec<String>, concurrency: usize) -> PyResult<Vec<PyResponse>> {
+    pub fn fetch_batch(
+        &self,
+        py: Python<'_>,
+        urls: Vec<String>,
+        concurrency: usize,
+    ) -> PyResult<Vec<PyResponse>> {
+        if concurrency == 0 {
+            return Err(PyValueError::new_err("Concurrency must be greater than 0"));
+        }
+
         let fetcher = self.fetcher.clone();
         let rt = self.runtime.clone();
 
-        let results = std::thread::spawn(move || {
+        let results = py.allow_threads(move || {
             rt.block_on(async move {
                 stream::iter(urls)
                     .map(|url| {
@@ -274,9 +282,7 @@ impl PyEngine {
                     .collect::<Vec<_>>()
                     .await
             })
-        })
-        .join()
-        .map_err(|_| PyRuntimeError::new_err("Batch fetch thread panicked"))?;
+        });
 
         let mut py_responses = Vec::with_capacity(results.len());
         for (orig_url, res) in results {

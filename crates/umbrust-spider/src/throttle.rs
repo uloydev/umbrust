@@ -55,9 +55,10 @@ impl AutoThrottleEngine {
 
             let now = Instant::now();
             let scheduled_time = std::cmp::max(now, state.last_request + delay);
-            state.last_request = scheduled_time;
+            let bounded_time = std::cmp::min(scheduled_time, now + self.max_delay * 3);
+            state.last_request = bounded_time;
 
-            scheduled_time.saturating_duration_since(now)
+            bounded_time.saturating_duration_since(now)
         };
 
         if !wait_duration.is_zero() {

@@ -8,14 +8,30 @@ use crate::config::StudioConfig;
 use crate::error::StudioError;
 use crate::routes::{create_api_router, AppState};
 use crate::static_embed::static_asset_handler;
-use crate::storage::{InMemoryStorage, StudioStorage};
+use crate::storage::{InMemoryStorage, SeaOrmStorage, StudioStorage};
 use crate::telemetry::TelemetryHub;
 
 pub async fn start_studio_server(
     config: StudioConfig,
     storage: Option<Arc<dyn StudioStorage>>,
 ) -> Result<(), StudioError> {
-    let storage = storage.unwrap_or_else(|| Arc::new(InMemoryStorage::new()));
+    config
+        .validate()
+        .map_err(|e| StudioError::Internal(format!("Configuration error: {}", e)))?;
+
+    let storage: Arc<dyn StudioStorage> = match storage {
+        Some(s) => s,
+        None => {
+            if let Some(db_url) = &config.database_url {
+                tracing::info!("Connecting Umbrust Studio to SeaORM storage");
+                Arc::new(SeaOrmStorage::connect(db_url).await?)
+            } else {
+                let mem = Arc::new(InMemoryStorage::new());
+                let _ = mem.seed_defaults().await;
+                mem
+            }
+        }
+    };
     let auth_mgr = Arc::new(AuthManager::new(&config.jwt_secret));
     let telemetry_hub = Arc::new(TelemetryHub::new());
 
@@ -25,10 +41,23 @@ pub async fn start_studio_server(
         telemetry_hub,
     };
 
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    let mut cors = CorsLayer::new().allow_methods(Any).allow_headers(Any);
+
+    if config.cors_allowed_origins.is_empty() {
+        cors = cors.allow_origin(Any);
+    } else {
+        let mut origins = Vec::new();
+        for o in &config.cors_allowed_origins {
+            if let Ok(header_val) = o.parse() {
+                origins.push(header_val);
+            }
+        }
+        if !origins.is_empty() {
+            cors = cors.allow_origin(origins);
+        } else {
+            cors = cors.allow_origin(Any);
+        }
+    }
 
     let api_router = create_api_router(state);
 

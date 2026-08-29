@@ -67,66 +67,82 @@ impl Fetcher for ChromiumFetcher {
 
         let cdp = CdpController::new(lease.cdp_ws_url());
 
-        // Execute CDP navigation session - propagate failures honestly (no fake 200)
+        // Execute CDP navigation session
         cdp.execute_navigation_session(&spec.url, spec.timeout)
             .await?;
 
-        // Perform HTTP request through configured client/proxy
-        let req_client = if let Some(ref proxy_str) = spec.proxy_url {
-            self.get_or_create_proxy_client(proxy_str, spec.timeout)?
-        } else {
-            self.client.clone()
-        };
+        // Extract rendered HTML or perform HTTP request with correct headers/method
+        let (rendered_body, status, resp_headers, final_url) =
+            match cdp.get_rendered_content().await {
+                Ok(html) => (
+                    bytes::Bytes::from(html),
+                    200,
+                    HashMap::new(),
+                    spec.url.clone(),
+                ),
+                Err(_) => {
+                    // Fallback to proxy-aware client
+                    let req_client = if let Some(ref proxy_str) = spec.proxy_url {
+                        self.get_or_create_proxy_client(proxy_str, spec.timeout)?
+                    } else {
+                        self.client.clone()
+                    };
 
-        let mut headers = HeaderMap::new();
-        for (k, v) in &spec.headers {
-            if let (Ok(name), Ok(val)) = (HeaderName::from_str(k), HeaderValue::from_str(v)) {
-                headers.insert(name, val);
-            }
-        }
+                    let mut headers = HeaderMap::new();
+                    for (k, v) in &spec.headers {
+                        if let (Ok(name), Ok(val)) =
+                            (HeaderName::from_str(k), HeaderValue::from_str(v))
+                        {
+                            headers.insert(name, val);
+                        }
+                    }
 
-        let method = match spec.method.to_uppercase().as_str() {
-            "POST" => reqwest::Method::POST,
-            "PUT" => reqwest::Method::PUT,
-            "DELETE" => reqwest::Method::DELETE,
-            "HEAD" => reqwest::Method::HEAD,
-            _ => reqwest::Method::GET,
-        };
+                    let method = match spec.method.to_uppercase().as_str() {
+                        "POST" => reqwest::Method::POST,
+                        "PUT" => reqwest::Method::PUT,
+                        "DELETE" => reqwest::Method::DELETE,
+                        "HEAD" => reqwest::Method::HEAD,
+                        _ => reqwest::Method::GET,
+                    };
 
-        let mut req_builder = req_client
-            .request(method, &spec.url)
-            .timeout(spec.timeout)
-            .headers(headers);
+                    let mut req_builder = req_client
+                        .request(method, &spec.url)
+                        .timeout(spec.timeout)
+                        .headers(headers);
 
-        if let Some(ref body_bytes) = spec.body {
-            req_builder = req_builder.body(body_bytes.clone());
-        }
+                    if let Some(ref body_bytes) = spec.body {
+                        req_builder = req_builder.body(body_bytes.clone());
+                    }
 
-        let resp = req_builder
-            .send()
-            .await
-            .map_err(|e| TransportError::RequestFailed(e.to_string()))?;
+                    let resp = req_builder
+                        .send()
+                        .await
+                        .map_err(|e| TransportError::RequestFailed(e.to_string()))?;
 
-        let status = resp.status().as_u16();
-        let final_url = resp.url().to_string();
+                    let status = resp.status().as_u16();
+                    let final_url = resp.url().to_string();
 
-        let mut resp_headers = HashMap::new();
-        for (k, v) in resp.headers() {
-            if let Ok(val) = v.to_str() {
-                resp_headers
-                    .entry(k.to_string())
-                    .and_modify(|existing: &mut String| {
-                        existing.push_str(", ");
-                        existing.push_str(val);
-                    })
-                    .or_insert_with(|| val.to_string());
-            }
-        }
+                    let mut resp_headers = HashMap::new();
+                    for (k, v) in resp.headers() {
+                        if let Ok(val) = v.to_str() {
+                            resp_headers
+                                .entry(k.to_string())
+                                .and_modify(|existing: &mut String| {
+                                    existing.push_str(", ");
+                                    existing.push_str(val);
+                                })
+                                .or_insert_with(|| val.to_string());
+                        }
+                    }
 
-        let body_bytes = resp
-            .bytes()
-            .await
-            .map_err(|e| TransportError::RequestFailed(e.to_string()))?;
+                    let body_bytes = resp
+                        .bytes()
+                        .await
+                        .map_err(|e| TransportError::RequestFailed(e.to_string()))?;
+
+                    (body_bytes, status, resp_headers, final_url)
+                }
+            };
 
         let captured = {
             let list = cdp.captured_xhr.lock().await;
@@ -136,7 +152,7 @@ impl Fetcher for ChromiumFetcher {
         Ok(RawResponse {
             status,
             headers: resp_headers,
-            body: body_bytes,
+            body: rendered_body,
             latency: start.elapsed(),
             final_url,
             captured_xhr: captured,

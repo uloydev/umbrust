@@ -82,11 +82,28 @@ impl ItemExporter {
                     writer.write_all(b"  <item>\n").map_err(UmbrustError::Io)?;
                     if let Some(obj) = item.as_object() {
                         for (k, v) in obj {
+                            // Sanitize XML element tags to valid identifier characters
+                            let safe_tag: String = k
+                                .chars()
+                                .map(|c| {
+                                    if c.is_ascii_alphanumeric() || c == '_' {
+                                        c
+                                    } else {
+                                        '_'
+                                    }
+                                })
+                                .collect();
+
                             let val_str = match v {
-                                Value::String(s) => s.clone(),
+                                Value::String(s) => s
+                                    .replace('&', "&amp;")
+                                    .replace('<', "&lt;")
+                                    .replace('>', "&gt;")
+                                    .replace('"', "&quot;")
+                                    .replace('\'', "&apos;"),
                                 _ => v.to_string(),
                             };
-                            let line = format!("    <{k}>{val_str}</{k}>\n");
+                            let line = format!("    <{safe_tag}>{val_str}</{safe_tag}>\n");
                             writer
                                 .write_all(line.as_bytes())
                                 .map_err(UmbrustError::Io)?;

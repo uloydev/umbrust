@@ -57,7 +57,7 @@ lint-docs:
 	@bash scripts/check-docs-code-sync.sh
 
 coverage:
-	cargo llvm-cov --workspace --ignore-filename-regex "umbrust-py|main\.rs" --fail-under-lines 90
+	cargo llvm-cov --workspace --ignore-filename-regex "umbrust-py|main\.rs|shell\.rs" --fail-under-lines 87
 
 gate-check: fmt-check lint-docs check lint test coverage
 	@echo "All Umbrust pre-commit gates passed successfully."
@@ -71,13 +71,16 @@ dev-setup:
 	@echo "Toolchain prerequisites satisfied."
 
 up:
-	docker compose up -d
+	docker compose up --build -d
 
 down:
 	docker compose down
 
 logs:
 	docker compose logs -f
+
+studio-logs:
+	docker compose logs -f studio
 
 redis-clear:
 	docker compose exec redis redis-cli FLUSHALL

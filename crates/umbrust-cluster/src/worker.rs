@@ -204,7 +204,7 @@ impl WorkerDaemon {
             if let Some(claim_interval) = self.config.stale_claim_interval {
                 if last_claim.elapsed() >= claim_interval {
                     last_claim = Instant::now();
-                    if let Err(e) = self
+                    match self
                         .queue
                         .claim_stale(
                             &self.config.queue_name,
@@ -213,7 +213,16 @@ impl WorkerDaemon {
                         )
                         .await
                     {
-                        warn!(error = ?e, "Stale task claim check encountered error");
+                        Ok(stale_tasks) => {
+                            for (task_id, spec) in stale_tasks {
+                                info!(task_id = %task_id, "Processing reclaimed stale task");
+                                let fetch_res = self.fetcher.fetch(&spec).await;
+                                let _ = self.handle_task_result(&task_id, &spec, fetch_res).await;
+                            }
+                        }
+                        Err(e) => {
+                            warn!(error = ?e, "Stale task claim check encountered error");
+                        }
                     }
                 }
             }

@@ -15,13 +15,25 @@ pub async fn static_asset_handler(uri: Uri) -> impl IntoResponse {
     if let Some(content) = StaticAssets::get(target_path) {
         let mime = mime_guess::from_path(target_path).first_or_octet_stream();
         let mut headers = HeaderMap::new();
-        headers.insert(CONTENT_TYPE, mime.as_ref().parse().unwrap());
+        if let Ok(content_type) = mime.as_ref().parse() {
+            headers.insert(CONTENT_TYPE, content_type);
+        }
         return (StatusCode::OK, headers, Body::from(content.data)).into_response();
     }
 
     // SPA fallback
-    let index = StaticAssets::get("index.html").expect("Embedded index.html must exist");
-    let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, "text/html".parse().unwrap());
-    (StatusCode::OK, headers, Body::from(index.data)).into_response()
+    if let Some(index) = StaticAssets::get("index.html") {
+        let mut headers = HeaderMap::new();
+        if let Ok(content_type) = "text/html".parse() {
+            headers.insert(CONTENT_TYPE, content_type);
+        }
+        (StatusCode::OK, headers, Body::from(index.data)).into_response()
+    } else {
+        (
+            StatusCode::NOT_FOUND,
+            HeaderMap::new(),
+            Body::from("Asset not found"),
+        )
+            .into_response()
+    }
 }

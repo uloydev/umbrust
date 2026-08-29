@@ -1,13 +1,13 @@
+use fastbloom::BloomFilter;
 use parking_lot::RwLock;
 use redis::aio::ConnectionManager;
 use redis::AsyncCommands;
-use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct DistributedBloomFilter {
-    seen_hashes: Arc<RwLock<HashSet<u64>>>,
+    filter: Arc<RwLock<BloomFilter>>,
     inserted_count: Arc<AtomicUsize>,
     expected_items: usize,
     fp_rate: f64,
@@ -23,10 +23,9 @@ impl Default for DistributedBloomFilter {
 
 impl DistributedBloomFilter {
     pub fn new(expected_items: usize, fp_rate: f64) -> Self {
+        let filter_inst = BloomFilter::with_false_pos(fp_rate).expected_items(expected_items);
         Self {
-            seen_hashes: Arc::new(RwLock::new(HashSet::with_capacity(
-                expected_items.min(100_000),
-            ))),
+            filter: Arc::new(RwLock::new(filter_inst)),
             inserted_count: Arc::new(AtomicUsize::new(0)),
             expected_items,
             fp_rate,
@@ -58,10 +57,10 @@ impl DistributedBloomFilter {
     pub async fn contains_or_insert(&self, url: &str) -> bool {
         let hash = Self::hash_key(url);
 
-        // Tier 1 Fast Path: check local in-memory filter under shared read lock
+        // Tier 1 Fast Path: check local in-memory FastBloom filter under shared read lock
         {
-            let set = self.seen_hashes.read();
-            if set.contains(&hash) {
+            let filter = self.filter.read();
+            if filter.contains(&hash) {
                 return true;
             }
         }
@@ -72,20 +71,20 @@ impl DistributedBloomFilter {
             let added: Result<i32, redis::RedisError> = c.sadd(key, hash).await;
             if let Ok(res) = added {
                 if res == 0 {
-                    // Item was already present on another cluster node; cache locally
-                    let mut set = self.seen_hashes.write();
-                    set.insert(hash);
+                    // Item was already present on another cluster node; cache locally in bloom filter
+                    let mut filter = self.filter.write();
+                    filter.insert(&hash);
                     return true;
                 }
             }
         }
 
         // Update local in-memory tier
-        let mut set = self.seen_hashes.write();
-        if set.contains(&hash) {
+        let mut filter = self.filter.write();
+        if filter.contains(&hash) {
             true
         } else {
-            set.insert(hash);
+            filter.insert(&hash);
             self.inserted_count.fetch_add(1, Ordering::Relaxed);
             false
         }
