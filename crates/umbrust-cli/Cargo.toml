@@ -20,6 +20,7 @@ umbrust-dom = { path = "../umbrust-dom" }
 umbrust-browser = { path = "../umbrust-browser" }
 umbrust-spider = { path = "../umbrust-spider" }
 umbrust-cluster = { path = "../umbrust-cluster" }
+umbrust-ui = { path = "../umbrust-ui" }
 tokio.workspace = true
 chrono.workspace = true
 serde.workspace = true

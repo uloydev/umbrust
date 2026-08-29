@@ -58,6 +58,20 @@ pub mod cli {
         Demo,
         /// Run Model Context Protocol (MCP) server over standard I/O
         Mcp,
+        /// Launch embedded Web Studio and real-time monitoring control plane
+        Ui {
+            #[arg(short, long, default_value = "127.0.0.1")]
+            host: String,
+
+            #[arg(short, long, default_value = "8080")]
+            port: u16,
+
+            #[arg(long)]
+            db: Option<String>,
+
+            #[arg(long)]
+            redis: Option<String>,
+        },
     }
 
     #[derive(Debug, Deserialize, Validate, Serialize)]
@@ -119,6 +133,23 @@ pub mod cli {
                     &baseline_fingerprint,
                     0.30,
                 );
+            }
+            Commands::Ui {
+                host,
+                port,
+                db,
+                redis,
+            } => {
+                let config = umbrust_ui::config::StudioConfig {
+                    host,
+                    port,
+                    database_url: db,
+                    redis_url: redis,
+                    ..Default::default()
+                };
+                umbrust_ui::start_studio_server(config, None)
+                    .await
+                    .map_err(|e| UmbrustError::General(format!("Studio error: {}", e)))?;
             }
             Commands::Shell => {}
             Commands::Worker { .. } => {}
