@@ -26,6 +26,7 @@ done < <(find . -name '*.md' \
   -not -path './.venv/*' \
   -not -path './venv/*' \
   -not -path './node_modules/*' \
+  -not -path '*/node_modules/*' \
   -print0)
 
 if (( fail )); then echo "doc link check failed" >&2; exit 1; fi
