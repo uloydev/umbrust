@@ -9,6 +9,7 @@ members = [
     "crates/umbrust-cluster",
     "crates/umbrust-cli",
     "crates/umbrust-py",
+    "crates/umbrust-ui",
     "examples/rust/01_dom_selectors_rag",
     "examples/rust/02_tls_antibot_fetch",
     "examples/rust/03_adaptive_schema_guards",
@@ -31,6 +32,17 @@ parking_lot = "0.12"
 async-trait = "0.1"
 futures-util = "0.3"
 bytes = { version = "1.6", features = ["serde"] }
+
+# Web Framework & Embedded UI
+axum = { version = "0.7", features = ["ws", "macros"] }
+tower = { version = "0.4", features = ["util"] }
+tower-http = { version = "0.5", features = ["cors", "trace"] }
+rust-embed = { version = "8.4", features = ["interpolate-folder-path"] }
+mime_guess = "2.0"
+jsonwebtoken = "9.3"
+argon2 = { version = "0.5", features = ["std"] }
+uuid = { version = "1.8", features = ["v4", "serde"] }
+sea-orm = { version = "1.1", features = ["sqlx-sqlite", "sqlx-postgres", "runtime-tokio-rustls", "macros", "with-chrono", "with-uuid"] }
 
 # Networking & Cryptography
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

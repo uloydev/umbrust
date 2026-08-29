@@ -1,0 +1,41 @@
+[package]
+name = "umbrust-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Embedded Web Studio, REST/WebSocket Telemetry API & Control Plane for Umbrust"
+
+[dependencies]
+umbrust-core = { path = "../umbrust-core" }
+umbrust-net = { path = "../umbrust-net" }
+umbrust-dom = { path = "../umbrust-dom" }
+umbrust-spider = { path = "../umbrust-spider" }
+umbrust-cluster = { path = "../umbrust-cluster" }
+
+tokio = { workspace = true }
+axum = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+rust-embed = { workspace = true }
+mime_guess = { workspace = true }
+jsonwebtoken = { workspace = true }
+argon2 = { workspace = true }
+uuid = { workspace = true }
+sea-orm = { workspace = true }
+rand_core = { version = "0.6", features = ["std"] }
+
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+tracing = { workspace = true }
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+
+[dev-dependencies]
+reqwest = { workspace = true }
+wiremock = { workspace = true }
+tokio-tungstenite = { workspace = true }
