@@ -18,7 +18,11 @@ interface ApiUserItem {
   created_at: string;
 }
 
-export function RbacView() {
+interface RbacViewProps {
+  currentUser?: UserAccount | null;
+}
+
+export function RbacView({ currentUser }: RbacViewProps) {
   const [users, setUsers] = React.useState<UserAccount[]>([]);
   const [inviteModalOpen, setInviteModalOpen] = React.useState(false);
   const [newEmail, setNewEmail] = React.useState('');
@@ -26,6 +30,8 @@ export function RbacView() {
   const [newRole, setNewRole] = React.useState<UserRole>('Operator');
   const [actionSuccess, setActionSuccess] = React.useState<string | null>(null);
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
+
+  const isAdmin = currentUser?.role === 'Admin';
 
   React.useEffect(() => {
     loadUsers();
@@ -100,7 +106,13 @@ export function RbacView() {
           </div>
           <button
             onClick={() => setInviteModalOpen(true)}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#22C55E] hover:bg-[#22C55E]/90 text-[#0F172A] rounded font-bold text-xs font-mono transition-colors cursor-pointer"
+            disabled={!isAdmin}
+            title={!isAdmin ? 'Admin role required to invite accounts' : undefined}
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded font-bold text-xs font-mono transition-colors ${
+              !isAdmin
+                ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
+                : 'bg-[#22C55E] hover:bg-[#22C55E]/90 text-[#0F172A] cursor-pointer'
+            }`}
           >
             <UserCheck className="w-3.5 h-3.5" /> Invite Team Member
           </button>
@@ -197,8 +209,12 @@ export function RbacView() {
                   <td className="py-3 text-right">
                     <select
                       value={user.role}
+                      disabled={!isAdmin}
+                      title={!isAdmin ? 'Admin role required to modify user roles' : undefined}
                       onChange={(e) => handleRoleChange(user.id, e.target.value as UserRole)}
-                      className="bg-[#090D16] border border-[#475569]/60 rounded px-2 py-1 text-xs font-mono text-[#F8FAFC] focus:outline-none focus:border-[#22C55E]"
+                      className={`bg-[#090D16] border rounded px-2 py-1 text-xs font-mono text-[#F8FAFC] focus:outline-none focus:border-[#22C55E] ${
+                        !isAdmin ? 'opacity-50 cursor-not-allowed border-[#475569]/30' : 'border-[#475569]/60 cursor-pointer'
+                      }`}
                     >
                       <option value="Admin">Admin</option>
                       <option value="Operator">Operator</option>

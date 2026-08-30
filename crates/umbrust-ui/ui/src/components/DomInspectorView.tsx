@@ -10,10 +10,16 @@ import {
   CheckCircle2,
   AlertCircle
 } from 'lucide-react';
-import { DomInspectionResult, DomNodeData } from '../types.ts';
+import { DomInspectionResult, DomNodeData, InjectedSelectorPayload, InspectorRequest } from '../types.ts';
 import { api } from '../api/client.ts';
+import { Sparkles } from 'lucide-react';
 
-export function DomInspectorView() {
+interface DomInspectorViewProps {
+  externalRequest?: InspectorRequest | null;
+  onInjectSelector?: (payload: InjectedSelectorPayload) => void;
+}
+
+export function DomInspectorView({ externalRequest, onInjectSelector }: DomInspectorViewProps) {
   const [targetUrl, setTargetUrl] = React.useState('https://quotes.toscrape.com');
   const [profile, setProfile] = React.useState('chrome');
   const [inspecting, setInspecting] = React.useState(false);
@@ -21,16 +27,31 @@ export function DomInspectorView() {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
   const [copiedKey, setCopiedKey] = React.useState<string | null>(null);
   const [selectedNodeIndex, setSelectedNodeIndex] = React.useState<number | null>(0);
+  const lastExecutedUrlRef = React.useRef<string | null>(null);
+
+  // Sync external navigation requests (e.g. from SourceNode or DLQ Debug)
+  React.useEffect(() => {
+    if (externalRequest?.url && externalRequest.url !== lastExecutedUrlRef.current) {
+      setTargetUrl(externalRequest.url);
+      if (externalRequest.profile) {
+        setProfile(externalRequest.profile);
+      }
+      lastExecutedUrlRef.current = externalRequest.url;
+      handleInspect(externalRequest.url, externalRequest.profile || profile);
+    }
+  }, [externalRequest]);
 
   React.useEffect(() => {
-    handleInspect();
+    if (!results && !externalRequest) {
+      handleInspect(targetUrl, profile);
+    }
   }, []);
 
-  const handleInspect = async () => {
+  const handleInspect = async (urlToInspect: string = targetUrl, profileToUse: string = profile) => {
     setInspecting(true);
     setErrorMessage(null);
     try {
-      const res = await api.inspectDom(targetUrl, profile);
+      const res = await api.inspectDom(urlToInspect, profileToUse);
       setResults(res);
       setSelectedNodeIndex(0);
     } catch (err: unknown) {
@@ -87,7 +108,7 @@ export function DomInspectorView() {
             placeholder="https://quotes.toscrape.com"
           />
           <button
-            onClick={handleInspect}
+            onClick={() => handleInspect(targetUrl, profile)}
             disabled={inspecting}
             className="px-5 py-2 bg-[#22C55E] hover:bg-[#22C55E]/90 text-[#0F172A] rounded font-bold text-xs font-mono transition-colors flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
@@ -150,16 +171,36 @@ export function DomInspectorView() {
                           <span className="text-[#A7F3D0] text-[11px] truncate mr-2 font-mono">
                             CSS: {node.suggested_css}
                           </span>
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              copyToClipboard(node.suggested_css, `css-${i}`);
-                            }}
-                            className="text-[#94A3B8] hover:text-[#F8FAFC] flex items-center gap-1 text-[11px] transition-colors cursor-pointer"
-                          >
-                            {copiedKey === `css-${i}` ? <Check className="w-3.5 h-3.5 text-[#22C55E]" /> : <Copy className="w-3.5 h-3.5" />}
-                            Copy CSS
-                          </button>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                copyToClipboard(node.suggested_css, `css-${i}`);
+                              }}
+                              className="text-[#94A3B8] hover:text-[#F8FAFC] flex items-center gap-1 text-[11px] transition-colors cursor-pointer"
+                            >
+                              {copiedKey === `css-${i}` ? <Check className="w-3.5 h-3.5 text-[#22C55E]" /> : <Copy className="w-3.5 h-3.5" />}
+                              Copy
+                            </button>
+                            {onInjectSelector && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  const defaultKey = node.class ? node.class.split(/[\s-]+/)[0] : node.tag;
+                                  const fieldKey = prompt(`Enter field name for selector "${node.suggested_css}":`, defaultKey) || defaultKey;
+                                  onInjectSelector({
+                                    selector: node.suggested_css,
+                                    fieldKey: fieldKey.replace(/[^a-zA-Z0-9_]/g, '_').toLowerCase(),
+                                  });
+                                }}
+                                className="px-2 py-0.5 bg-[#22C55E]/10 hover:bg-[#22C55E]/20 text-[#22C55E] border border-[#22C55E]/40 rounded text-[11px] font-mono flex items-center gap-1 cursor-pointer transition-colors"
+                                title="Send this selector directly to Studio Flow Pipeline"
+                              >
+                                <Sparkles className="w-3 h-3 text-[#22C55E]" />
+                                Inject to Flow
+                              </button>
+                            )}
+                          </div>
                         </div>
 
                         <div className="flex items-center justify-between">

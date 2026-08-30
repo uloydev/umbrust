@@ -5,9 +5,15 @@ import {
   RefreshCw, 
   Trash2, 
   Check, 
-  Bot
+  Bot,
+  Search
 } from 'lucide-react';
-import { DLQTask } from '../types.ts';
+import { DLQTask, InspectorRequest, UserAccount } from '../types.ts';
+
+interface DlqViewProps {
+  currentUser?: UserAccount | null;
+  onDebugInInspector?: (req: InspectorRequest) => void;
+}
 
 const initialDlqTasks: DLQTask[] = [
   {
@@ -34,12 +40,15 @@ const initialDlqTasks: DLQTask[] = [
   },
 ];
 
-export function DlqView() {
+export function DlqView({ currentUser, onDebugInInspector }: DlqViewProps) {
   const [tasks, setTasks] = React.useState<DLQTask[]>(initialDlqTasks);
   const [requeuingId, setRequeuingId] = React.useState<string | null>(null);
   const [purgedMessage, setPurgedMessage] = React.useState<string | null>(null);
 
+  const isViewer = currentUser?.role === 'Viewer';
+
   const handleRequeue = (id: string) => {
+    if (isViewer) return;
     setRequeuingId(id);
     setTimeout(() => {
       setTasks((prev) => prev.filter((t) => t.id !== id));
@@ -50,10 +59,12 @@ export function DlqView() {
   };
 
   const handlePurge = (id: string) => {
+    if (isViewer) return;
     setTasks((prev) => prev.filter((t) => t.id !== id));
   };
 
   const handlePurgeAll = () => {
+    if (isViewer) return;
     setTasks([]);
     setPurgedMessage('All quarantined DLQ tasks purged from Redis Pending Entry List.');
     setTimeout(() => setPurgedMessage(null), 3000);
@@ -144,10 +155,32 @@ export function DlqView() {
               )}
 
               <div className="pt-2 flex flex-wrap gap-2 justify-end border-t border-[#475569]/30">
+                {onDebugInInspector && (
+                  <button
+                    onClick={() =>
+                      onDebugInInspector({
+                        url: task.url,
+                        profile: 'chrome',
+                        autoRun: true,
+                      })
+                    }
+                    className="px-3 py-1.5 bg-[#1B2336] hover:bg-[#272F42] text-amber-400 border border-amber-500/40 rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 cursor-pointer"
+                    title="Load this quarantined URL directly into DOM Inspector"
+                  >
+                    <Search className="w-3.5 h-3.5 text-amber-400" />
+                    Debug in Inspector
+                  </button>
+                )}
+
                 <button
                   onClick={() => handleRequeue(task.id)}
-                  disabled={requeuingId === task.id}
-                  className="px-3 py-1.5 bg-[#22C55E] hover:bg-[#22C55E]/90 text-[#0F172A] rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 disabled:opacity-50"
+                  disabled={requeuingId === task.id || isViewer}
+                  title={isViewer ? 'Operator or Admin privileges required to re-queue tasks' : undefined}
+                  className={`px-3 py-1.5 rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 ${
+                    isViewer
+                      ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
+                      : 'bg-[#22C55E] hover:bg-[#22C55E]/90 text-[#0F172A] cursor-pointer disabled:opacity-50'
+                  }`}
                 >
                   {requeuingId === task.id ? (
                     <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -158,7 +191,13 @@ export function DlqView() {
                 </button>
                 <button
                   onClick={() => handlePurge(task.id)}
-                  className="px-3 py-1.5 bg-[#334155] hover:bg-[#475569] text-[#F8FAFC] rounded text-xs font-mono transition-colors flex items-center gap-1"
+                  disabled={isViewer}
+                  title={isViewer ? 'Operator or Admin privileges required to purge tasks' : undefined}
+                  className={`px-3 py-1.5 rounded text-xs font-mono transition-colors flex items-center gap-1 ${
+                    isViewer
+                      ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
+                      : 'bg-[#334155] hover:bg-[#475569] text-[#F8FAFC] cursor-pointer'
+                  }`}
                 >
                   <Trash2 className="w-3.5 h-3.5 text-red-400" /> Purge
                 </button>

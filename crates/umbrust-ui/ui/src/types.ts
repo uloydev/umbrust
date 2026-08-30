@@ -86,3 +86,31 @@ export interface LogEntry {
   target: string;
   message: string;
 }
+
+export interface InjectedSelectorPayload {
+  selector: string;
+  fieldKey: string;
+}
+
+export interface InspectorRequest {
+  url: string;
+  profile?: string;
+  autoRun?: boolean;
+}
+
+export interface ExecutionStep {
+  id: string;
+  name: string;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  detail?: string;
+  durationMs?: number;
+}
+
+export interface ExecutionRunState {
+  runId: string | null;
+  active: boolean;
+  steps: ExecutionStep[];
+  outputSummary?: string;
+  error?: string;
+}
+

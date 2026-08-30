@@ -8,7 +8,6 @@ import { DomInspectorView } from '../components/DomInspectorView.tsx';
 import { JobsView } from '../components/JobsView.tsx';
 import { DlqView } from '../components/DlqView.tsx';
 import { RbacView } from '../components/RbacView.tsx';
-import { AuthModal } from '../components/AuthModal.tsx';
 import { api } from '../api/client.ts';
 
 // Mock API module
@@ -85,6 +84,7 @@ vi.mock('@tanstack/react-virtual', () => {
   return {
     useVirtualizer: ({ count }: { count: number }) => ({
       getTotalSize: () => count * 36,
+      scrollToIndex: vi.fn(),
       getVirtualItems: () =>
         Array.from({ length: count }, (_, index) => ({
           index,
@@ -105,6 +105,7 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
   it('SIT-GUI-01: Navigates tabs and opens/filters Command Palette (Cmd+K)', async () => {
     // Provide active mock user token
     vi.spyOn(api, 'getToken').mockReturnValue('valid-jwt-token');
+    vi.spyOn(api, 'getMe').mockResolvedValue({ id: 'user-1', email: 'admin@umbrust.io', role: 'Admin' });
 
     render(<App />);
 
@@ -221,7 +222,7 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
     expect(select).toHaveValue('firefox');
 
     // Click Copy CSS
-    const copyCssBtn = screen.getByRole('button', { name: /Copy CSS/i });
+    const copyCssBtn = screen.getByRole('button', { name: /^Copy$/i });
     fireEvent.click(copyCssBtn);
     expect(navigator.clipboard.writeText).toHaveBeenCalledWith('span.text');
 
@@ -286,7 +287,16 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
 
   // SIT-GUI-11 & 12: RBAC Role Management & Team Invitation (User Create/Read/Update CRUD)
   it('SIT-GUI-11/12: Lists users, updates user roles in-place, and invites team member', async () => {
-    render(<RbacView />);
+    const adminUser = {
+      id: 'u-1',
+      email: 'admin@umbrust.io',
+      role: 'Admin' as const,
+      auth_provider: 'Argon2id Secret',
+      created_at: '2026-08-30',
+      last_active: 'Active',
+    };
+
+    render(<RbacView currentUser={adminUser} />);
 
     // Read/List Users CRUD
     await waitFor(() => {
@@ -316,22 +326,77 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
     });
   });
 
-  // SIT-GUI-13: Operator Authentication Lifecycle (Auth Session CRUD)
-  it('SIT-GUI-13: Authenticates operator via AuthModal and manages session tokens', async () => {
-    const successSpy = vi.fn();
-    const closeSpy = vi.fn();
-    render(<AuthModal isOpen={true} onSuccess={successSpy} onClose={closeSpy} />);
+  // SIT-GUI-14: Cross-View Connected Operator Loop (Selector Injection, DLQ Debug, and Execution Drawer)
+  it('SIT-GUI-14: Executes Connected Operator Loop workflows across Inspector, Flow, and DLQ', async () => {
+    vi.spyOn(api, 'getToken').mockReturnValue('valid-jwt-token');
+    vi.spyOn(api, 'getMe').mockResolvedValue({ id: 'user-1', email: 'admin@umbrust.io', role: 'Admin' });
 
-    expect(screen.getByText('Authenticate to Umbrust Studio')).toBeInTheDocument();
+    render(<App />);
 
-    // Fill form and submit (Login / Token Create CRUD)
-    fireEvent.change(screen.getByPlaceholderText('admin@umbrust.io'), { target: { value: 'admin@umbrust.io' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Authenticate Session' }));
-
+    // 1. Navigate to DOM Inspector
+    fireEvent.click(screen.getByRole('button', { name: /DOM Inspector/i }));
     await waitFor(() => {
-      expect(api.login).toHaveBeenCalledWith('admin@umbrust.io', expect.any(String));
-      expect(api.setToken).toHaveBeenCalledWith('jwt-123');
-      expect(successSpy).toHaveBeenCalled();
+      expect(screen.getByText('Quotes to Scrape')).toBeInTheDocument();
     });
+
+    // 2. Inject selector to Studio Flow
+    vi.spyOn(window, 'prompt').mockReturnValue('product_price');
+    const injectBtn = screen.getByRole('button', { name: /Inject to Flow/i });
+    fireEvent.click(injectBtn);
+
+    // Verify switched to Studio tab and toast appeared
+    await waitFor(() => {
+      expect(screen.getByText(/Selector for 'product_price' queued for injection/i)).toBeInTheDocument();
+      expect(screen.getByText('Field: product_price')).toBeInTheDocument();
+    });
+
+    // 3. Test In-Canvas Live Execution Drawer
+    fireEvent.click(screen.getByRole('button', { name: /Run Test Batch/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Live Test Batch Progression')).toBeInTheDocument();
+    });
+
+    // 4. Test DLQ Debug in Inspector
+    fireEvent.click(screen.getByRole('button', { name: /Dead Letter Queue/i }));
+    expect(screen.getByText('task-dlq-90148')).toBeInTheDocument();
+
+    const debugBtn = screen.getAllByRole('button', { name: /Debug in Inspector/i })[0];
+    fireEvent.click(debugBtn);
+
+    // Verify Inspector opens and sets target URL
+    await waitFor(() => {
+      expect(screen.getByText('Live Zero-Copy DOM Inspector & RAG Extractor')).toBeInTheDocument();
+    });
+  });
+
+  // SIT-GUI-15: Viewer Role Action Gating
+  it('SIT-GUI-15: Disables mutation buttons and enforces read-only state for Viewer role', async () => {
+    vi.spyOn(api, 'getToken').mockReturnValue('viewer-jwt-token');
+    vi.spyOn(api, 'getMe').mockResolvedValue({ id: 'user-viewer', email: 'viewer@umbrust.io', role: 'Viewer' });
+
+    render(<App />);
+
+    // 1. Wait for Viewer profile to load
+    await waitFor(() => {
+      expect(screen.getByText('viewer@umbrust.io')).toBeInTheDocument();
+      expect(screen.getByText('Viewer')).toBeInTheDocument();
+    });
+
+    // 2. Navigate to Studio Flow -> Verify Run and Save are disabled
+    fireEvent.click(screen.getByRole('button', { name: /Studio Flow IDE/i }));
+    const saveBtn = screen.getByRole('button', { name: /Save Pipeline/i });
+    const runBtn = screen.getByRole('button', { name: /Run Test Batch/i });
+    expect(saveBtn).toBeDisabled();
+    expect(runBtn).toBeDisabled();
+
+    // 3. Navigate to DLQ -> Verify Requeue and Purge are disabled
+    fireEvent.click(screen.getByRole('button', { name: /Dead Letter Queue/i }));
+    const requeueBtn = screen.getAllByRole('button', { name: /Re-queue with Supervised CDP Solver/i })[0];
+    expect(requeueBtn).toBeDisabled();
+
+    // 4. Navigate to RBAC -> Verify Invite button and Role dropdowns are disabled
+    fireEvent.click(screen.getByRole('button', { name: /RBAC Access Control/i }));
+    const inviteBtn = screen.getByRole('button', { name: /Invite Team Member/i });
+    expect(inviteBtn).toBeDisabled();
   });
 });

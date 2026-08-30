@@ -7,14 +7,17 @@ import {
   Clock, 
   Search, 
   Activity,
-  CheckCircle2
+  CheckCircle2,
+  Trash2,
+  ArrowDownCircle
 } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { SpiderRunItem, LogEntry } from '../types.ts';
+import { SpiderRunItem, LogEntry, UserAccount } from '../types.ts';
 import { api } from '../api/client.ts';
 
 interface JobsViewProps {
   logs: LogEntry[];
+  currentUser?: UserAccount | null;
 }
 
 const initialRuns: SpiderRunItem[] = [
@@ -47,12 +50,16 @@ const initialRuns: SpiderRunItem[] = [
   },
 ];
 
-export function JobsView({ logs }: JobsViewProps) {
+export function JobsView({ logs, currentUser }: JobsViewProps) {
   const [runs, setRuns] = React.useState<SpiderRunItem[]>(initialRuns);
   const [filterLevel, setFilterLevel] = React.useState<string>('ALL');
   const [searchQuery, setSearchQuery] = React.useState<string>('');
   const [actionFeedback, setActionFeedback] = React.useState<string | null>(null);
+  const [followTail, setFollowTail] = React.useState(true);
+  const [clearedBeforeTimestamp, setClearedBeforeTimestamp] = React.useState<number>(0);
   const parentRef = React.useRef<HTMLDivElement>(null);
+
+  const isViewer = currentUser?.role === 'Viewer';
 
   React.useEffect(() => {
     // Fetch live runs from backend storage
@@ -74,13 +81,17 @@ export function JobsView({ logs }: JobsViewProps) {
 
   const filteredLogs = React.useMemo(() => {
     return logs.filter((log) => {
+      const logTime = new Date(log.timestamp).getTime();
+      if (clearedBeforeTimestamp && logTime <= clearedBeforeTimestamp) {
+        return false;
+      }
       const matchesLevel = filterLevel === 'ALL' || log.level === filterLevel;
       const matchesQuery = !searchQuery || 
         log.message.toLowerCase().includes(searchQuery.toLowerCase()) || 
         log.target.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesLevel && matchesQuery;
     });
-  }, [logs, filterLevel, searchQuery]);
+  }, [logs, filterLevel, searchQuery, clearedBeforeTimestamp]);
 
   const rowVirtualizer = useVirtualizer({
     count: filteredLogs.length,
@@ -89,7 +100,15 @@ export function JobsView({ logs }: JobsViewProps) {
     overscan: 10,
   });
 
+  // Auto-scroll follow tail lock
+  React.useEffect(() => {
+    if (followTail && filteredLogs.length > 0 && parentRef.current && typeof rowVirtualizer.scrollToIndex === 'function') {
+      rowVirtualizer.scrollToIndex(filteredLogs.length - 1, { align: 'end' });
+    }
+  }, [filteredLogs.length, followTail, rowVirtualizer]);
+
   const toggleRunStatus = (id: string) => {
+    if (isViewer) return;
     setRuns((prev) =>
       prev.map((r) => {
         if (r.id === id) {
@@ -101,6 +120,26 @@ export function JobsView({ logs }: JobsViewProps) {
         return r;
       })
     );
+  };
+
+  const handleExportFilteredLogs = () => {
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(
+      JSON.stringify(filteredLogs, null, 2)
+    );
+    const downloadAnchor = document.createElement('a');
+    downloadAnchor.setAttribute("href", dataStr);
+    downloadAnchor.setAttribute("download", `umbrust_logs_${filterLevel.toLowerCase()}_${Date.now()}.jsonl`);
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    downloadAnchor.remove();
+    setActionFeedback(`Exported ${filteredLogs.length} matching logs to JSONL`);
+    setTimeout(() => setActionFeedback(null), 2500);
+  };
+
+  const handleClearTerminal = () => {
+    setClearedBeforeTimestamp(Date.now());
+    setActionFeedback('Terminal buffer cleared');
+    setTimeout(() => setActionFeedback(null), 2000);
   };
 
   const handleExportJsonl = () => {
@@ -195,14 +234,22 @@ export function JobsView({ logs }: JobsViewProps) {
                     {run.status === 'running' ? (
                       <button 
                         onClick={() => toggleRunStatus(run.id)}
-                        className="text-amber-400 hover:underline inline-flex items-center gap-1"
+                        disabled={isViewer}
+                        title={isViewer ? 'Operator privileges required' : undefined}
+                        className={`inline-flex items-center gap-1 ${
+                          isViewer ? 'text-[#64748B] opacity-50 cursor-not-allowed' : 'text-amber-400 hover:underline cursor-pointer'
+                        }`}
                       >
                         <Pause className="w-3 h-3" /> Pause
                       </button>
                     ) : run.status === 'paused' ? (
                       <button 
                         onClick={() => toggleRunStatus(run.id)}
-                        className="text-[#22C55E] hover:underline inline-flex items-center gap-1"
+                        disabled={isViewer}
+                        title={isViewer ? 'Operator privileges required' : undefined}
+                        className={`inline-flex items-center gap-1 ${
+                          isViewer ? 'text-[#64748B] opacity-50 cursor-not-allowed' : 'text-[#22C55E] hover:underline cursor-pointer'
+                        }`}
                       >
                         <Play className="w-3 h-3" /> Resume
                       </button>
@@ -257,6 +304,35 @@ export function JobsView({ logs }: JobsViewProps) {
               />
               <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-2 top-2" />
             </div>
+
+            {/* Terminal Actions */}
+            <label className="flex items-center gap-1.5 text-xs font-mono text-[#94A3B8] bg-[#090D16] px-2 py-1 rounded border border-[#475569]/40 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={followTail}
+                onChange={(e) => setFollowTail(e.target.checked)}
+                className="rounded accent-[#22C55E]"
+              />
+              <span className="flex items-center gap-1">
+                <ArrowDownCircle className="w-3 h-3 text-[#22C55E]" /> Follow Tail
+              </span>
+            </label>
+
+            <button
+              onClick={handleExportFilteredLogs}
+              className="px-2 py-1 bg-[#090D16] hover:bg-[#1B2336] text-[#94A3B8] hover:text-[#F8FAFC] border border-[#475569]/40 rounded text-xs font-mono transition-colors flex items-center gap-1 cursor-pointer"
+              title="Export filtered logs to JSONL"
+            >
+              <Download className="w-3 h-3 text-[#22C55E]" /> Export
+            </button>
+
+            <button
+              onClick={handleClearTerminal}
+              className="px-2 py-1 bg-[#090D16] hover:bg-red-950/20 text-[#94A3B8] hover:text-red-400 border border-[#475569]/40 hover:border-red-800/40 rounded text-xs font-mono transition-colors flex items-center gap-1 cursor-pointer"
+              title="Clear terminal buffer"
+            >
+              <Trash2 className="w-3 h-3" /> Clear
+            </button>
           </div>
         </div>
 

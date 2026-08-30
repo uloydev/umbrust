@@ -10,7 +10,7 @@ import {
   Lock,
   LogOut
 } from 'lucide-react';
-import { TabType, UserAccount } from './types.ts';
+import { TabType, UserAccount, InjectedSelectorPayload, InspectorRequest } from './types.ts';
 import { useTelemetry } from './hooks/useTelemetry.ts';
 import { api } from './api/client.ts';
 import { AuthModal } from './components/AuthModal.tsx';
@@ -27,7 +27,31 @@ export function App() {
   const [commandQuery, setCommandQuery] = React.useState('');
   const [currentUser, setCurrentUser] = React.useState<UserAccount | null>(null);
   const [authModalOpen, setAuthModalOpen] = React.useState(false);
+  
+  // Cross-view event communication states
+  const [pendingInjection, setPendingInjection] = React.useState<InjectedSelectorPayload | null>(null);
+  const [inspectorTarget, setInspectorTarget] = React.useState<InspectorRequest | null>(null);
+  const [globalToast, setGlobalToast] = React.useState<string | null>(null);
+
   const { telemetry, history, logs } = useTelemetry();
+
+  const showToast = React.useCallback((msg: string) => {
+    setGlobalToast(msg);
+    setTimeout(() => {
+      setGlobalToast((curr) => (curr === msg ? null : curr));
+    }, 3500);
+  }, []);
+
+  const handleNavigateToInspector = React.useCallback((req: InspectorRequest) => {
+    setInspectorTarget(req);
+    setActiveTab('inspector');
+  }, []);
+
+  const handleInjectToPipeline = React.useCallback((payload: InjectedSelectorPayload) => {
+    setPendingInjection(payload);
+    setActiveTab('studio');
+    showToast(`Selector for '${payload.fieldKey}' queued for injection in Studio Flow IDE`);
+  }, [showToast]);
 
   // Initialize Auth State by checking real session with /auth/me
   React.useEffect(() => {
@@ -247,8 +271,15 @@ export function App() {
           </div>
         </header>
 
-        {/* Dynamic Tab Body */}
-        <main className="flex-1 overflow-y-auto p-6">
+        {/* Dynamic Tab Body with State Retention */}
+        <main className="flex-1 overflow-y-auto p-6 relative">
+          {globalToast && (
+            <div className="fixed top-16 right-8 z-50 bg-[#1B2336] border border-[#22C55E] text-[#F8FAFC] px-4 py-2.5 rounded-md shadow-2xl text-xs font-mono flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
+              <span className="w-2 h-2 rounded-full bg-[#22C55E] animate-ping" />
+              <span>{globalToast}</span>
+            </div>
+          )}
+
           {!currentUser ? (
             <div className="h-full flex flex-col items-center justify-center text-center p-8 space-y-4 font-mono">
               <div className="w-16 h-16 rounded-full bg-[#EF4444]/10 border border-[#EF4444]/40 text-[#EF4444] flex items-center justify-center text-2xl">
@@ -268,20 +299,52 @@ export function App() {
               </button>
             </div>
           ) : (
-            <>
-              {activeTab === 'overview' && (
+            <div className="h-full">
+              <div className={activeTab === 'overview' ? 'h-full block' : 'hidden'}>
                 <OverviewDashboard 
                   telemetry={telemetry} 
                   history={history} 
                   onNavigateTab={(tab) => setActiveTab(tab as TabType)} 
                 />
-              )}
-              {activeTab === 'studio' && <StudioFlowEditor />}
-              {activeTab === 'inspector' && <DomInspectorView />}
-              {activeTab === 'jobs' && <JobsView logs={logs} />}
-              {activeTab === 'dlq' && <DlqView />}
-              {activeTab === 'rbac' && <RbacView />}
-            </>
+              </div>
+
+              <div className={activeTab === 'studio' ? 'h-full block' : 'hidden'}>
+                <StudioFlowEditor 
+                  currentUser={currentUser}
+                  pendingInjection={pendingInjection}
+                  onClearPendingInjection={() => setPendingInjection(null)}
+                  onNavigateToInspector={handleNavigateToInspector}
+                  onNavigateToJobs={() => setActiveTab('jobs')}
+                />
+              </div>
+
+              <div className={activeTab === 'inspector' ? 'h-full block' : 'hidden'}>
+                <DomInspectorView 
+                  externalRequest={inspectorTarget}
+                  onInjectSelector={handleInjectToPipeline}
+                />
+              </div>
+
+              <div className={activeTab === 'jobs' ? 'h-full block' : 'hidden'}>
+                <JobsView 
+                  logs={logs} 
+                  currentUser={currentUser}
+                />
+              </div>
+
+              <div className={activeTab === 'dlq' ? 'h-full block' : 'hidden'}>
+                <DlqView 
+                  currentUser={currentUser}
+                  onDebugInInspector={handleNavigateToInspector}
+                />
+              </div>
+
+              <div className={activeTab === 'rbac' ? 'h-full block' : 'hidden'}>
+                <RbacView 
+                  currentUser={currentUser}
+                />
+              </div>
+            </div>
           )}
         </main>
       </div>

@@ -15,10 +15,13 @@ interface CustomNodeProps {
     badge?: string;
     details?: string;
     status?: 'active' | 'idle' | 'warning';
+    onInspectUrl?: (url: string) => void;
   };
 }
 
 export function SourceNode({ data }: CustomNodeProps) {
+  const urlToInspect = data.sublabel?.startsWith('http') ? data.sublabel : 'https://store.example.com/catalog';
+
   return (
     <div className="bg-[#1B2336] border border-[#22C55E]/60 rounded-md p-3.5 w-72 shadow-lg text-xs font-mono transition-all hover:border-[#22C55E] hover:shadow-[0_0_15px_rgba(34,197,94,0.15)]">
       <div className="flex items-center justify-between mb-1.5">
@@ -28,7 +31,22 @@ export function SourceNode({ data }: CustomNodeProps) {
         </div>
         <span className="text-[10px] bg-[#22C55E]/10 text-[#22C55E] px-1.5 py-0.5 rounded border border-[#22C55E]/30">SOURCE</span>
       </div>
-      <div className="text-[#94A3B8] text-[11px] truncate">{data.sublabel}</div>
+      <div className="text-[#94A3B8] text-[11px] truncate flex items-center justify-between">
+        <span className="truncate flex-1">{data.sublabel}</span>
+        {data.onInspectUrl && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              data.onInspectUrl?.(urlToInspect);
+            }}
+            className="ml-1 text-[10px] text-amber-400 hover:text-amber-300 bg-amber-950/40 hover:bg-amber-900/60 px-1.5 py-0.5 rounded border border-amber-800/40 flex items-center gap-1 cursor-pointer transition-colors"
+            title="Inspect this URL in Zero-Copy DOM Inspector"
+          >
+            <Search className="w-3 h-3 text-amber-400" />
+            Inspect
+          </button>
+        )}
+      </div>
       {data.badge && (
         <div className="text-[10px] text-emerald-300 mt-2 bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-800/40 font-mono">
           {data.badge}
