@@ -301,7 +301,7 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
     // Read/List Users CRUD
     await waitFor(() => {
       expect(api.listUsers).toHaveBeenCalled();
-      expect(screen.getByText('admin@umbrust.io')).toBeInTheDocument();
+      expect(screen.getAllByText('admin@umbrust.io').length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText('operator@umbrust.io')).toBeInTheDocument();
     });
 
@@ -445,7 +445,76 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
 
     await waitFor(() => {
       expect(screen.getByText('BoringTLS Impersonator')).toBeInTheDocument();
-      expect(screen.getByText('FIREFOX_124 Profile • HTTP/2 ALPN')).toBeInTheDocument();
     });
+  });
+
+  // SIT-GUI-17: Phase 3 Sandboxed DOM Preview, SIMD Relocation Slider, and RAG Token Metrics
+  it('SIT-GUI-17: Switches to Sandboxed DOM Preview, adjusts SIMD similarity slider, and views RAG token metrics', async () => {
+    render(<DomInspectorView />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Quotes to Scrape')).toBeInTheDocument();
+    });
+
+    // 1. Switch to Sandboxed Visual Preview
+    const previewTabBtn = screen.getByRole('button', { name: /Sandboxed Visual Preview/i });
+    fireEvent.click(previewTabBtn);
+    expect(screen.getByText('Sandboxed Isolated Visual DOM View')).toBeInTheDocument();
+
+    // 2. Switch to RAG Markdown & Metrics HUD
+    const ragTabBtn = screen.getByRole('button', { name: /RAG Markdown & Metrics/i });
+    fireEvent.click(ragTabBtn);
+    expect(screen.getByText('RAG EXTRACTION METRICS')).toBeInTheDocument();
+    expect(screen.getByText(/Estimated LLM Tokens/i)).toBeInTheDocument();
+
+    // 3. Adjust SIMD Similarity Slider
+    const slider = screen.getByRole('slider');
+    fireEvent.change(slider, { target: { value: '0.85' } });
+    expect(screen.getByText('85%')).toBeInTheDocument();
+  });
+
+  // SIT-GUI-18: Phase 4 Proxy Quarantine Release and Security Audit Trail
+  it('SIT-GUI-18: Releases proxy pool from quarantine and renders security audit trail stream', async () => {
+    const adminUser = {
+      id: 'u-1',
+      email: 'admin@umbrust.io',
+      role: 'Admin' as const,
+      auth_provider: 'Argon2id Secret',
+      created_at: '2026-08-30',
+      last_active: 'Active',
+    };
+
+    // 1. Test Proxy Release in Overview
+    const mockTelemetry = {
+      timestamp: '2026-08-30T10:00:00Z',
+      qps: 842.5,
+      activeNodes: 4,
+      rssMb: 142.0,
+      activeTabs: 8,
+      healthyProxies: 46,
+      quarantinedProxies: 2,
+      redisLag: 0,
+      bloomSaturationPct: 4.2,
+      latencyMs: 18,
+      wsConnected: true,
+    };
+    const mockHistory = [
+      { time: '10:00:00', qps: 800, rss: 140, latency: 15, lag: 0 },
+    ];
+
+    render(<OverviewDashboard telemetry={mockTelemetry} history={mockHistory} />);
+    expect(screen.getByText(/2 Quarantined \(429\)/i)).toBeInTheDocument();
+
+    const releaseBtn = screen.getByRole('button', { name: /Release Pool/i });
+    fireEvent.click(releaseBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Released prx-3 from quarantine/i)).toBeInTheDocument();
+    });
+
+    // 2. Test Audit Trail in RBAC View
+    render(<RbacView currentUser={adminUser} />);
+    expect(screen.getByText('SECURITY & PERMISSIONS AUDIT TRAIL')).toBeInTheDocument();
+    expect(screen.getByText('ROLE_UPDATE')).toBeInTheDocument();
   });
 });

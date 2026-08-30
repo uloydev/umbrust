@@ -30,6 +30,7 @@ pub struct InspectDomResponse {
     pub status: u16,
     pub title: Option<String>,
     pub clean_markdown: String,
+    pub raw_html: Option<String>,
     pub sample_nodes: Vec<DomNodeInfo>,
 }
 
@@ -145,6 +146,7 @@ impl DomInspector {
             status: response.status,
             title,
             clean_markdown,
+            raw_html: Some(body_str),
             sample_nodes,
         })
     }

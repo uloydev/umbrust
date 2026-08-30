@@ -76,6 +76,7 @@ export interface DomInspectionResult {
   status: number;
   title: string | null;
   clean_markdown: string;
+  raw_html?: string;
   sample_nodes: DomNodeData[];
 }
 

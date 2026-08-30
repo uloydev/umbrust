@@ -1,3 +1,4 @@
+import React from 'react';
 import { 
   AreaChart, 
   Area, 
@@ -16,9 +17,54 @@ import {
   CheckCircle2, 
   ArrowUpRight, 
   ShieldCheck, 
-  Cpu
+  Cpu,
+  RefreshCw
 } from 'lucide-react';
 import { TelemetryState, TelemetryHistoryPoint } from '../types.ts';
+
+interface ProxyStatus {
+  id: string;
+  name: string;
+  type: string;
+  online: number;
+  total: number;
+  quarantined: number;
+  latencyMs: number;
+  status: 'healthy' | 'quarantined' | 'degraded';
+}
+
+const initialProxies: ProxyStatus[] = [
+  {
+    id: 'prx-1',
+    name: 'US-East Residential (BrightData)',
+    type: 'Residential Pool',
+    online: 24,
+    total: 24,
+    quarantined: 0,
+    latencyMs: 38,
+    status: 'healthy',
+  },
+  {
+    id: 'prx-2',
+    name: 'EU-Central Datacenter (OxyLabs)',
+    type: 'Datacenter Direct',
+    online: 24,
+    total: 24,
+    quarantined: 0,
+    latencyMs: 19,
+    status: 'healthy',
+  },
+  {
+    id: 'prx-3',
+    name: 'AP-East Rotating Pool',
+    type: 'Rotating Residential',
+    online: 22,
+    total: 24,
+    quarantined: 2,
+    latencyMs: 142,
+    status: 'quarantined',
+  },
+];
 
 interface OverviewProps {
   telemetry: TelemetryState;
@@ -27,8 +73,36 @@ interface OverviewProps {
 }
 
 export function OverviewDashboard({ telemetry, history, onNavigateTab }: OverviewProps) {
+  const [proxies, setProxies] = React.useState<ProxyStatus[]>(initialProxies);
+  const [releasingProxyId, setReleasingProxyId] = React.useState<string | null>(null);
+  const [proxyActionFeedback, setProxyActionFeedback] = React.useState<string | null>(null);
+
+  const handleReleaseQuarantine = (id: string) => {
+    setReleasingProxyId(id);
+    setTimeout(() => {
+      setProxies((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? { ...p, quarantined: 0, online: p.total, status: 'healthy', latencyMs: 45 }
+            : p
+        )
+      );
+      setReleasingProxyId(null);
+      setProxyActionFeedback(`Released ${id} from quarantine into active Tokio worker pool`);
+      setTimeout(() => setProxyActionFeedback(null), 3000);
+    }, 500);
+  };
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 font-sans">
+      {/* Action Notification */}
+      {proxyActionFeedback && (
+        <div className="bg-[#22C55E]/10 border border-[#22C55E]/40 text-[#22C55E] px-4 py-2.5 rounded-lg text-xs font-mono flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4" />
+          <span>{proxyActionFeedback}</span>
+        </div>
+      )}
+
       {/* Top Telemetry Metric Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
         <div 
@@ -136,7 +210,7 @@ export function OverviewDashboard({ telemetry, history, onNavigateTab }: Overvie
           </div>
         </div>
 
-        {/* Proxy Pool Quarantine Health */}
+        {/* Proxy Pool Quarantine Health & Management */}
         <div className="bg-[#1B2336] p-5 rounded-lg border border-[#475569]/40 space-y-4 shadow-lg flex flex-col justify-between">
           <div className="space-y-4">
             <div className="border-b border-[#475569]/30 pb-3 flex items-center justify-between">
@@ -147,18 +221,45 @@ export function OverviewDashboard({ telemetry, history, onNavigateTab }: Overvie
               <span className="text-[11px] font-mono text-[#22C55E]">{telemetry.healthyProxies}/{telemetry.healthyProxies + telemetry.quarantinedProxies} Healthy</span>
             </div>
             <div className="space-y-2.5">
-              <div className="bg-[#090D16] p-3 rounded border border-[#475569]/40 flex justify-between items-center text-xs font-mono">
-                <span className="text-[#94A3B8]">US-East Residential (BrightData)</span>
-                <span className="text-[#22C55E] font-bold">24/24 Online</span>
-              </div>
-              <div className="bg-[#090D16] p-3 rounded border border-[#475569]/40 flex justify-between items-center text-xs font-mono">
-                <span className="text-[#94A3B8]">EU-Central Datacenter (OxyLabs)</span>
-                <span className="text-[#22C55E] font-bold">24/24 Online</span>
-              </div>
-              <div className="bg-[#090D16] p-3 rounded border border-[#EF4444]/40 flex justify-between items-center text-xs font-mono">
-                <span className="text-[#EF4444]">AP-East Rotating Pool</span>
-                <span className="text-[#EF4444] font-bold">2 Quarantined (429)</span>
-              </div>
+              {proxies.map((prx) => {
+                const isQuarantined = prx.quarantined > 0;
+                return (
+                  <div
+                    key={prx.id}
+                    className={`p-3 rounded border text-xs font-mono transition-all flex flex-col space-y-1.5 ${
+                      isQuarantined ? 'bg-[#090D16] border-[#EF4444]/40' : 'bg-[#090D16] border-[#475569]/40'
+                    }`}
+                  >
+                    <div className="flex justify-between items-center">
+                      <span className={isQuarantined ? 'text-[#EF4444] font-bold' : 'text-[#F8FAFC]'}>
+                        {prx.name}
+                      </span>
+                      <span className={`text-[11px] font-bold ${isQuarantined ? 'text-[#EF4444]' : 'text-[#22C55E]'}`}>
+                        {isQuarantined ? `${prx.quarantined} Quarantined (429)` : `${prx.online}/${prx.total} Online`}
+                      </span>
+                    </div>
+
+                    <div className="flex justify-between items-center text-[10px] text-[#94A3B8]">
+                      <span>{prx.type} • {prx.latencyMs}ms avg</span>
+                      {isQuarantined && (
+                        <button
+                          onClick={() => handleReleaseQuarantine(prx.id)}
+                          disabled={releasingProxyId === prx.id}
+                          className="px-2 py-0.5 bg-red-950/40 hover:bg-red-900/60 text-red-300 border border-red-800/40 rounded text-[10px] flex items-center gap-1 cursor-pointer transition-colors"
+                          title="Manually release proxy pool from rate-limit quarantine"
+                        >
+                          {releasingProxyId === prx.id ? (
+                            <RefreshCw className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="w-3 h-3 text-red-400" />
+                          )}
+                          Release Pool
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -171,3 +272,4 @@ export function OverviewDashboard({ telemetry, history, onNavigateTab }: Overvie
     </div>
   );
 }
+
