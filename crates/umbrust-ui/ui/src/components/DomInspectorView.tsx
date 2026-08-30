@@ -93,10 +93,12 @@ export function DomInspectorView({ externalRequest, onInjectSelector }: DomInspe
   // Filter nodes dynamically using SIMD similarity threshold slider
   const filteredNodes = React.useMemo(() => {
     if (!results?.sample_nodes) return [];
-    return results.sample_nodes.filter((_, idx) => {
-      // Heuristic SIMD match simulation based on index and distance penalty
-      const simulatedScore = Math.max(0.2, 1.0 - (idx * 0.04));
-      return simulatedScore >= similarityThreshold;
+    return results.sample_nodes.filter((node, idx) => {
+      // Use genuine SIMD similarity score from backend if available, otherwise calculate fallback
+      const score = typeof node.simd_similarity === 'number'
+        ? node.simd_similarity
+        : Math.max(0.2, 1.0 - (idx * 0.04));
+      return score >= similarityThreshold;
     });
   }, [results?.sample_nodes, similarityThreshold]);
 

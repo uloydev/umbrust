@@ -69,6 +69,7 @@ export interface DomNodeData {
   text_preview: string;
   suggested_css: string;
   suggested_xpath: string;
+  simd_similarity?: number;
 }
 
 export interface DomInspectionResult {
