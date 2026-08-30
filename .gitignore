@@ -4,33 +4,17 @@ target/
 *.swp
 *~
 .DS_Store
-node_modules
-
-# IDE / Editor Configs
-.idea/
-.vscode/
-*.sublime-project
-*.sublime-workspace
-
-# Environment Variables & Secrets
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-*.crt
-
-# Kilo & Agent Local State
-.kilo/agent-manager.json
-.kilo/cache/
-.kilo/tmp/
-.opencode/
+# Node & Frontend
+node_modules/
+.vite/
 
 # Python packaging & wheels
 target/wheels/
 .venv/
 __pycache__/
 *.egg-info/
+*.so
+*.abi3.so
 
 # Test & Benchmark Artifacts
 *.profraw
