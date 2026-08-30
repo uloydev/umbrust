@@ -72,7 +72,7 @@ Compared against industry standards (**Scrapling**, **Selectolax**, **Parsel/Scr
 | :--- | :--- | :--- |
 | [`crates/umbrust-dom`](crates/umbrust-dom) | Zero-copy DOM arena, SIMD vector relocation, and RAG Markdown extraction | `Document`, `MarkdownExtractor`, `RelocationEngine` |
 | [`crates/umbrust-net`](crates/umbrust-net) | TLS fingerprinting (Chrome/Firefox/Safari), HTTP/2 frame tuning, and DoH | `BoringTlsFetcher`, `FingerprintProfile`, `DohResolver` |
-| [`crates/umbrust-browser`](crates/umbrust-browser) | CDP WebSocket controller, RAII browser pool, and Turnstile solver | `ChromiumDriver`, `BrowserPool`, `TurnstileSolver` |
+| [`crates/umbrust-browser`](crates/umbrust-browser) | CDP WebSocket controller, RAII browser pool, and Turnstile solver | `ChromiumFetcher`, `BrowserPool`, `TurnstileSolver` |
 | [`crates/umbrust-spider`](crates/umbrust-spider) | Tokio crawl engine, EMA AutoThrottle, and proxy quarantine pool | `CrawlEngine`, `ProxyPool`, `AutoThrottleEngine` |
 | [`crates/umbrust-cluster`](crates/umbrust-cluster) | Distributed Redis Streams task leases and two-tier Bloom filter dedup | `RedisClusterQueue`, `DistributedBloomFilter` |
 | [`crates/umbrust-cli`](crates/umbrust-cli) | Standalone CLI binary, interactive scraping shell, and worker cluster daemon | `cargo run --bin umbrust` |
@@ -193,7 +193,7 @@ cargo run --bin umbrust -- shell
 cargo run --bin umbrust -- fetch --url "https://news.ycombinator.com" --profile chrome --markdown
 
 # Launch Redis Stream distributed worker daemon
-cargo run --bin umbrust -- worker --redis-url redis://127.0.0.1:6379 --stream scraping:tasks --group workers-v1 --consumer worker-node-01
+cargo run --bin umbrust -- worker --redis redis://127.0.0.1:6379/0 --queue umbrust:jobs:pending --group umbrust:workers --ack-policy always
 
 # Expose Prometheus scraping metrics (:9000/metrics)
 cargo run --bin umbrust -- metrics --port 9000

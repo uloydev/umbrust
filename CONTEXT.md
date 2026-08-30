@@ -5,7 +5,7 @@ Umbrust is a high-throughput, anti-bot resilient distributed scraping engine wri
 ## Domain Terms
 
 **Fetcher**:
-An async client implementing the `Fetcher` trait (e.g. `BoringTlsFetcher`, `ChromiumDriver`) that executes a `RequestSpec` and returns a `RawResponse`.
+An async client implementing the `Fetcher` trait (e.g. `BoringTlsFetcher`, `ChromiumFetcher`) that executes a `RequestSpec` and returns a `RawResponse`.
 _Avoid_: scraper (too broad), crawler
 
 **RequestSpec**:
