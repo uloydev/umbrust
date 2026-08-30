@@ -40,45 +40,43 @@ pub struct ConfigurableSpider {
 
 impl ConfigurableSpider {
     pub fn from_yaml_or_json(content: &str) -> Result<Self, UmbrustError> {
+        // Attempt strict deserialization via serde_yaml (supports both YAML and JSON)
+        if let Ok(schema) = serde_yaml::from_str::<SpiderConfigSchema>(content) {
+            let name = schema
+                .spider_name
+                .unwrap_or_else(|| "Dynamic Spider".to_string());
+            let mut start_urls = schema.start_urls.unwrap_or_default();
+            if start_urls.is_empty() {
+                start_urls.push("https://quotes.toscrape.com".to_string());
+            }
+            let selectors = schema.selectors.unwrap_or_default();
+
+            return Ok(Self {
+                name,
+                start_urls,
+                selectors,
+            });
+        }
+
+        // Fallback for partial/malformed text content
         let mut name = "Dynamic Spider".to_string();
         let mut start_urls = Vec::new();
-        let mut selectors = std::collections::HashMap::new();
+        let selectors = std::collections::HashMap::new();
 
-        // Simple line parser for key-value YAML format
-        let lines: Vec<&str> = content.lines().collect();
-        let mut in_start_urls = false;
-        let mut in_selectors = false;
-
-        for line in lines {
+        for line in content.lines() {
             let trimmed = line.trim();
             if trimmed.is_empty() || trimmed.starts_with('#') {
                 continue;
             }
-
             if trimmed.starts_with("spider_name:") {
                 let val = trimmed
                     .trim_start_matches("spider_name:")
                     .trim()
                     .trim_matches('"');
                 name = val.to_string();
-                in_start_urls = false;
-                in_selectors = false;
-            } else if trimmed.starts_with("start_urls:") {
-                in_start_urls = true;
-                in_selectors = false;
-            } else if trimmed.starts_with("selectors:") {
-                in_selectors = true;
-                in_start_urls = false;
-            } else if in_start_urls && trimmed.starts_with('-') {
+            } else if trimmed.starts_with('-') && trimmed.contains("http") {
                 let url = trimmed.trim_start_matches('-').trim().trim_matches('"');
                 start_urls.push(url.to_string());
-            } else if in_selectors && trimmed.contains(':') {
-                let parts: Vec<&str> = trimmed.splitn(2, ':').collect();
-                if parts.len() == 2 {
-                    let k = parts[0].trim().to_string();
-                    let v = parts[1].trim().trim_matches('"').to_string();
-                    selectors.insert(k, v);
-                }
             }
         }
 
