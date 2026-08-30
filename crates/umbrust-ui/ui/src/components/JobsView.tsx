@@ -9,7 +9,10 @@ import {
   Activity,
   CheckCircle2,
   Trash2,
-  ArrowDownCircle
+  ArrowDownCircle,
+  Eye,
+  X,
+  Server
 } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { SpiderRunItem, LogEntry, UserAccount } from '../types.ts';
@@ -57,6 +60,7 @@ export function JobsView({ logs, currentUser }: JobsViewProps) {
   const [actionFeedback, setActionFeedback] = React.useState<string | null>(null);
   const [followTail, setFollowTail] = React.useState(true);
   const [clearedBeforeTimestamp, setClearedBeforeTimestamp] = React.useState<number>(0);
+  const [selectedRunDetail, setSelectedRunDetail] = React.useState<SpiderRunItem | null>(null);
   const parentRef = React.useRef<HTMLDivElement>(null);
 
   const isViewer = currentUser?.role === 'Viewer';
@@ -200,10 +204,19 @@ export function JobsView({ logs, currentUser }: JobsViewProps) {
             </thead>
             <tbody className="divide-y divide-[#475569]/20">
               {runs.map((run) => (
-                <tr key={run.id} className="hover:bg-[#090D16]/40 transition-colors">
+                <tr 
+                  key={run.id} 
+                  onClick={() => setSelectedRunDetail(run)}
+                  className="hover:bg-[#090D16]/60 transition-colors cursor-pointer group"
+                >
                   <td className="py-3 font-bold text-[#F8FAFC]">
-                    <div>{run.spider_id}</div>
-                    <div className="text-[10px] text-[#94A3B8] font-normal">{run.id}</div>
+                    <div className="flex items-center gap-1.5 group-hover:text-blue-400 transition-colors">
+                      <Eye className="w-3.5 h-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
+                      <div>
+                        <div>{run.spider_id}</div>
+                        <div className="text-[10px] text-[#94A3B8] font-normal">{run.id}</div>
+                      </div>
+                    </div>
                   </td>
                   <td className="py-3">
                     {run.status === 'running' && (
@@ -230,7 +243,7 @@ export function JobsView({ logs, currentUser }: JobsViewProps) {
                       <Clock className="w-3 h-3" /> {run.duration}
                     </span>
                   </td>
-                  <td className="py-3 text-right">
+                  <td className="py-3 text-right" onClick={(e) => e.stopPropagation()}>
                     {run.status === 'running' ? (
                       <button 
                         onClick={() => toggleRunStatus(run.id)}
@@ -389,6 +402,72 @@ export function JobsView({ logs, currentUser }: JobsViewProps) {
           </div>
         </div>
       </div>
+
+      {/* Run Detail Drill-Down Modal */}
+      {selectedRunDetail && (
+        <div 
+          className="fixed inset-0 bg-black/70 flex items-center justify-center p-4 z-50 backdrop-blur-sm"
+          onClick={() => setSelectedRunDetail(null)}
+        >
+          <div 
+            className="bg-[#1B2336] border border-[#475569] rounded-lg max-w-xl w-full p-6 space-y-4 shadow-2xl font-mono text-xs text-[#F8FAFC] animate-in fade-in zoom-in-95 duration-150"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#475569]/40 pb-3">
+              <div className="flex items-center gap-2">
+                <Server className="w-4 h-4 text-blue-400" />
+                <span className="font-bold text-sm">Execution Run Details ({selectedRunDetail.id})</span>
+              </div>
+              <button
+                onClick={() => setSelectedRunDetail(null)}
+                className="text-[#94A3B8] hover:text-[#F8FAFC] p-1 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="bg-[#090D16] p-3 rounded border border-[#475569]/40">
+                <span className="text-[#94A3B8] text-[10px] block">SPIDER TARGET</span>
+                <span className="font-bold text-blue-400">{selectedRunDetail.spider_id}</span>
+              </div>
+              <div className="bg-[#090D16] p-3 rounded border border-[#475569]/40">
+                <span className="text-[#94A3B8] text-[10px] block">STATUS</span>
+                <span className="font-bold text-[#22C55E] uppercase">{selectedRunDetail.status}</span>
+              </div>
+              <div className="bg-[#090D16] p-3 rounded border border-[#475569]/40">
+                <span className="text-[#94A3B8] text-[10px] block">ITEMS HARVESTED</span>
+                <span className="font-bold text-emerald-400">{selectedRunDetail.items_scraped.toLocaleString()} items</span>
+              </div>
+              <div className="bg-[#090D16] p-3 rounded border border-[#475569]/40">
+                <span className="text-[#94A3B8] text-[10px] block">RUNTIME DURATION</span>
+                <span className="font-bold text-[#F8FAFC]">{selectedRunDetail.duration}</span>
+              </div>
+            </div>
+
+            <div className="p-3 bg-[#090D16] rounded border border-blue-900/40 space-y-1.5">
+              <span className="text-blue-300 font-bold text-[11px] block">POD THREAD DISTRIBUTION</span>
+              <div className="text-[11px] text-[#94A3B8] flex justify-between">
+                <span>Tokio Workers Assigned:</span>
+                <span className="text-[#F8FAFC] font-bold">16 Work-Stealing Tasks</span>
+              </div>
+              <div className="text-[11px] text-[#94A3B8] flex justify-between">
+                <span>Pending Entry List (PEL):</span>
+                <span className="text-[#22C55E] font-bold">0 Pending (Healthy)</span>
+              </div>
+            </div>
+
+            <div className="flex justify-end pt-2 border-t border-[#475569]/40">
+              <button
+                onClick={() => setSelectedRunDetail(null)}
+                className="px-4 py-1.5 bg-[#334155] hover:bg-[#475569] text-[#F8FAFC] rounded text-xs cursor-pointer font-bold"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

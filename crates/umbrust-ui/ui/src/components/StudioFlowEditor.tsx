@@ -7,10 +7,10 @@ import {
   applyEdgeChanges, 
   addEdge,
   Node, 
-  Edge,
-  Connection,
-  NodeChange,
-  EdgeChange
+  Edge, 
+  Connection, 
+  NodeChange, 
+  EdgeChange 
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import Editor from '@monaco-editor/react';
@@ -19,7 +19,7 @@ import {
   FetcherNode, 
   ParserNode, 
   GuardNode, 
-  BrowserSolverNode,
+  BrowserSolverNode, 
   SinkNode 
 } from './FlowNodes.tsx';
 import { 
@@ -28,13 +28,15 @@ import {
   Check, 
   Plus, 
   RefreshCw, 
-  Sparkles,
-  Layers,
-  Code2,
-  Terminal,
-  ExternalLink,
-  ChevronDown,
-  FolderOpen
+  Sparkles, 
+  Layers, 
+  Code2, 
+  Terminal, 
+  ExternalLink, 
+  ChevronDown, 
+  FolderOpen,
+  AlignJustify,
+  FileCheck2
 } from 'lucide-react';
 import { api } from '../api/client.ts';
 import { InjectedSelectorPayload, InspectorRequest, UserAccount, ExecutionStep, SpiderItem } from '../types.ts';
@@ -165,6 +167,7 @@ export function StudioFlowEditor({
   const [nodes, setNodes] = React.useState<Node[]>(initialNodes);
   const [edges, setEdges] = React.useState<Edge[]>(initialEdges);
   const [yamlCode, setYamlCode] = React.useState(defaultYaml);
+  const [isDirty, setIsDirty] = React.useState(false);
   const [saved, setSaved] = React.useState(false);
   const [activeSpiderId, setActiveSpiderId] = React.useState<string | null>(null);
   const [executing, setExecuting] = React.useState(false);
@@ -231,6 +234,15 @@ export function StudioFlowEditor({
     setSelectedNodeId(node.id);
     setPropertiesDrawerOpen(true);
   }, []);
+
+  const handleTidyLayout = () => {
+    setNodes((prevNodes) =>
+      prevNodes.map((n, idx) => ({
+        ...n,
+        position: { x: 40, y: 30 + idx * 120 },
+      }))
+    );
+  };
 
   // Attach Inspect URL callback to SourceNode
   React.useEffect(() => {
@@ -338,9 +350,11 @@ export function StudioFlowEditor({
         setActiveSpiderId(res.id);
       }
       setSaved(true);
+      setIsDirty(false);
       setTimeout(() => setSaved(false), 2500);
     } catch {
       setSaved(true);
+      setIsDirty(false);
       setTimeout(() => setSaved(false), 2500);
     }
   };
@@ -457,6 +471,13 @@ export function StudioFlowEditor({
 
           <div className="flex items-center gap-1.5 bg-[#090D16] p-1 rounded border border-[#475569]/40">
             <button
+              onClick={handleTidyLayout}
+              className="px-2 py-1 text-[11px] font-mono text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1B2336] rounded transition-colors flex items-center gap-1 cursor-pointer"
+              title="Auto-align canvas node layout vertically"
+            >
+              <AlignJustify className="w-3 h-3 text-cyan-400" /> Tidy Layout
+            </button>
+            <button
               onClick={() => {
                 const name = prompt('Enter New Pipeline Name:', 'New E-Commerce Pipeline') || 'New Pipeline';
                 const freshConfig: ParsedSpiderConfig = {
@@ -478,14 +499,14 @@ export function StudioFlowEditor({
             </button>
             <button
               onClick={() => handleAddNode('browserSolverNode', 'Turnstile CDP Solver', 'Headless Chromium anti-bot bypass', 'Solve Rate: 99.4%')}
-              className="px-2 py-1 text-[11px] font-mono text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1B2336] rounded transition-colors flex items-center gap-1"
+              className="px-2 py-1 text-[11px] font-mono text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1B2336] rounded transition-colors flex items-center gap-1 cursor-pointer"
               title="Add CDP Solver Node"
             >
               <Plus className="w-3 h-3 text-pink-400" /> +CDP Solver
             </button>
             <button
               onClick={() => handleAddNode('guardNode', 'Strict Schema Guard', 'Validator contract validation', 'Price > 0, SKU format')}
-              className="px-2 py-1 text-[11px] font-mono text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1B2336] rounded transition-colors flex items-center gap-1"
+              className="px-2 py-1 text-[11px] font-mono text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1B2336] rounded transition-colors flex items-center gap-1 cursor-pointer"
               title="Add Guard Node"
             >
               <Plus className="w-3 h-3 text-purple-400" /> +Guard
@@ -499,11 +520,13 @@ export function StudioFlowEditor({
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded font-bold text-xs font-mono transition-colors ${
               isViewer
                 ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
+                : isDirty
+                ? 'bg-amber-500 hover:bg-amber-400 text-[#0F172A] cursor-pointer ring-2 ring-amber-400/40'
                 : 'bg-[#22C55E] hover:bg-[#22C55E]/90 text-[#0F172A] cursor-pointer'
             }`}
           >
-            {saved ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
-            {saved ? 'Saved to SeaORM' : 'Save Pipeline'}
+            {saved ? <Check className="w-3.5 h-3.5" /> : isDirty ? <FileCheck2 className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />}
+            {saved ? 'Saved to SeaORM' : isDirty ? 'Save Unsaved Changes' : 'Save Pipeline'}
           </button>
 
           <button

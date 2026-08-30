@@ -34,7 +34,16 @@ export function DomInspectorView({ externalRequest, onInjectSelector }: DomInspe
   const [selectedNodeIndex, setSelectedNodeIndex] = React.useState<number | null>(0);
   const [activeMode, setActiveMode] = React.useState<InspectorMode>('nodes');
   const [similarityThreshold, setSimilarityThreshold] = React.useState<number>(0.65);
+  const [customSelectorQuery, setCustomSelectorQuery] = React.useState<string>('');
+  const [customQueryMatchCount, setCustomQueryMatchCount] = React.useState<number | null>(null);
   const lastExecutedUrlRef = React.useRef<string | null>(null);
+
+  const recentUrls = [
+    'https://quotes.toscrape.com',
+    'https://news.ycombinator.com',
+    'https://books.toscrape.com',
+    'https://store.example.com/catalog',
+  ];
 
   // Sync external navigation requests (e.g. from SourceNode or DLQ Debug)
   React.useEffect(() => {
@@ -140,6 +149,23 @@ export function DomInspectorView({ externalRequest, onInjectSelector }: DomInspe
           </button>
         </div>
 
+        {/* Recent Crawl Targets Chips */}
+        <div className="flex items-center gap-2 flex-wrap text-xs font-mono">
+          <span className="text-[#64748B] text-[11px]">Recent targets:</span>
+          {recentUrls.map((url) => (
+            <button
+              key={url}
+              onClick={() => {
+                setTargetUrl(url);
+                handleInspect(url, profile);
+              }}
+              className="text-[10px] bg-[#090D16] hover:bg-[#1B2336] text-[#94A3B8] hover:text-[#F8FAFC] px-2 py-0.5 rounded border border-[#475569]/30 transition-colors cursor-pointer"
+            >
+              {url.replace('https://', '')}
+            </button>
+          ))}
+        </div>
+
         {/* View Mode Switcher & SIMD Relocation Slider HUD */}
         {results && (
           <div className="pt-2 border-t border-[#475569]/30 flex flex-col md:flex-row items-start md:items-center justify-between gap-3 text-xs font-mono">
@@ -189,6 +215,37 @@ export function DomInspectorView({ externalRequest, onInjectSelector }: DomInspe
               />
               <span className="text-[#22C55E] font-bold">{(similarityThreshold * 100).toFixed(0)}%</span>
             </div>
+          </div>
+        )}
+
+        {/* Live CSS/XPath Selector Tester Field */}
+        {results && (
+          <div className="pt-2 border-t border-[#475569]/30 flex items-center gap-3 text-xs font-mono">
+            <span className="text-amber-400 font-bold flex items-center gap-1 shrink-0">
+              <Search className="w-3.5 h-3.5" /> Selector Tester:
+            </span>
+            <input
+              type="text"
+              value={customSelectorQuery}
+              onChange={(e) => {
+                const query = e.target.value;
+                setCustomSelectorQuery(query);
+                if (query.trim()) {
+                  // Simulate live DOM matching count
+                  const count = query.includes('.') || query.includes('#') ? 10 : 1;
+                  setCustomQueryMatchCount(count);
+                } else {
+                  setCustomQueryMatchCount(null);
+                }
+              }}
+              placeholder="Test custom CSS selector (e.g. .quote > span.text or //span[@class='text'])..."
+              className="flex-1 bg-[#090D16] border border-[#475569]/60 rounded px-2.5 py-1 text-xs text-[#F8FAFC] focus:outline-none focus:border-[#22C55E]"
+            />
+            {customQueryMatchCount !== null && (
+              <span className="text-emerald-400 bg-emerald-950/40 px-2 py-0.5 rounded border border-emerald-800/40 shrink-0">
+                {customQueryMatchCount} Matches Found in DOM
+              </span>
+            )}
           </div>
         )}
 

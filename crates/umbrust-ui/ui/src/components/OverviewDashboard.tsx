@@ -76,6 +76,8 @@ export function OverviewDashboard({ telemetry, history, onNavigateTab }: Overvie
   const [proxies, setProxies] = React.useState<ProxyStatus[]>(initialProxies);
   const [releasingProxyId, setReleasingProxyId] = React.useState<string | null>(null);
   const [proxyActionFeedback, setProxyActionFeedback] = React.useState<string | null>(null);
+  const [timeRange, setTimeRange] = React.useState<'1m' | '5m' | '15m'>('5m');
+  const [selectedMetric, setSelectedMetric] = React.useState<'all' | 'qps' | 'rss' | 'latency'>('all');
 
   const handleReleaseQuarantine = (id: string) => {
     setReleasingProxyId(id);
@@ -182,18 +184,67 @@ export function OverviewDashboard({ telemetry, history, onNavigateTab }: Overvie
 
       {/* Main Charts & Worker Fleet Details */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Latency & QPS Multi-line chart */}
+        {/* Latency & QPS Multi-line chart with Time Range HUD */}
         <div className="bg-[#1B2336] p-5 rounded-lg border border-[#475569]/40 lg:col-span-2 space-y-4 shadow-lg">
-          <div className="flex items-center justify-between border-b border-[#475569]/30 pb-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-[#475569]/30 pb-3 gap-2">
             <h3 className="font-mono text-xs font-bold text-[#F8FAFC] flex items-center gap-2">
               <Cpu className="w-4 h-4 text-emerald-400" />
               REAL-TIME LATENCY & PARSING THROUGHPUT
             </h3>
-            <span className="text-[11px] font-mono text-[#22C55E] bg-[#22C55E]/10 px-2 py-0.5 rounded border border-[#22C55E]/30 flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse"></span>
-              Live Telemetry: 1s
-            </span>
+            <div className="flex items-center gap-2">
+              {/* Metric filter buttons */}
+              <div className="flex bg-[#090D16] rounded border border-[#475569]/40 p-0.5 text-xs font-mono">
+                <button
+                  onClick={() => setSelectedMetric('all')}
+                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                    selectedMetric === 'all' ? 'bg-[#1E293B] text-[#F8FAFC] font-bold' : 'text-[#94A3B8]'
+                  }`}
+                >
+                  All
+                </button>
+                <button
+                  onClick={() => setSelectedMetric('qps')}
+                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                    selectedMetric === 'qps' ? 'bg-[#1E293B] text-[#22C55E] font-bold' : 'text-[#94A3B8]'
+                  }`}
+                >
+                  QPS
+                </button>
+                <button
+                  onClick={() => setSelectedMetric('rss')}
+                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                    selectedMetric === 'rss' ? 'bg-[#1E293B] text-blue-400 font-bold' : 'text-[#94A3B8]'
+                  }`}
+                >
+                  RSS
+                </button>
+                <button
+                  onClick={() => setSelectedMetric('latency')}
+                  className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                    selectedMetric === 'latency' ? 'bg-[#1E293B] text-amber-400 font-bold' : 'text-[#94A3B8]'
+                  }`}
+                >
+                  TLS
+                </button>
+              </div>
+
+              {/* Time Range Selector */}
+              <div className="flex bg-[#090D16] rounded border border-[#475569]/40 p-0.5 text-xs font-mono">
+                {(['1m', '5m', '15m'] as const).map((r) => (
+                  <button
+                    key={r}
+                    onClick={() => setTimeRange(r)}
+                    className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
+                      timeRange === r ? 'bg-[#22C55E] text-[#0F172A] font-bold' : 'text-[#94A3B8] hover:text-[#F8FAFC]'
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
+
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={history}>
@@ -202,9 +253,15 @@ export function OverviewDashboard({ telemetry, history, onNavigateTab }: Overvie
                 <Tooltip 
                   contentStyle={{ backgroundColor: '#090D16', borderColor: '#475569', borderRadius: '4px', fontFamily: 'JetBrains Mono', fontSize: '12px' }}
                 />
-                <Line type="monotone" dataKey="qps" stroke="#22C55E" strokeWidth={2} dot={{ r: 3 }} name="QPS" />
-                <Line type="monotone" dataKey="rss" stroke="#38BDF8" strokeWidth={2} dot={{ r: 3 }} name="Worker RSS (MB)" />
-                <Line type="monotone" dataKey="latency" stroke="#FBBF24" strokeWidth={2} dot={{ r: 3 }} name="TLS Latency (ms)" />
+                {(selectedMetric === 'all' || selectedMetric === 'qps') && (
+                  <Line type="monotone" dataKey="qps" stroke="#22C55E" strokeWidth={2} dot={{ r: 3 }} name="QPS" />
+                )}
+                {(selectedMetric === 'all' || selectedMetric === 'rss') && (
+                  <Line type="monotone" dataKey="rss" stroke="#38BDF8" strokeWidth={2} dot={{ r: 3 }} name="Worker RSS (MB)" />
+                )}
+                {(selectedMetric === 'all' || selectedMetric === 'latency') && (
+                  <Line type="monotone" dataKey="latency" stroke="#FBBF24" strokeWidth={2} dot={{ r: 3 }} name="TLS Latency (ms)" />
+                )}
               </LineChart>
             </ResponsiveContainer>
           </div>

@@ -56,11 +56,57 @@ const initialDlqTasks: DLQTask[] = [
 
 export function DlqView({ currentUser, onDebugInInspector }: DlqViewProps) {
   const [tasks, setTasks] = React.useState<DLQTask[]>(initialDlqTasks);
+  const [selectedTaskIds, setSelectedTaskIds] = React.useState<string[]>([]);
+  const [searchFilter, setSearchFilter] = React.useState('');
   const [requeuingId, setRequeuingId] = React.useState<string | null>(null);
   const [purgedMessage, setPurgedMessage] = React.useState<string | null>(null);
   const [expandedDiffTaskId, setExpandedDiffTaskId] = React.useState<string | null>(null);
 
   const isViewer = currentUser?.role === 'Viewer';
+
+  const filteredTasks = React.useMemo(() => {
+    if (!searchFilter.trim()) return tasks;
+    const q = searchFilter.toLowerCase();
+    return tasks.filter(
+      (t) =>
+        t.task_id.toLowerCase().includes(q) ||
+        t.url.toLowerCase().includes(q) ||
+        t.reason.toLowerCase().includes(q) ||
+        t.spider_id.toLowerCase().includes(q)
+    );
+  }, [tasks, searchFilter]);
+
+  const handleSelectAll = (checked: boolean) => {
+    if (checked) {
+      setSelectedTaskIds(filteredTasks.map((t) => t.id));
+    } else {
+      setSelectedTaskIds([]);
+    }
+  };
+
+  const handleToggleSelect = (id: string) => {
+    setSelectedTaskIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkRequeue = () => {
+    if (isViewer || selectedTaskIds.length === 0) return;
+    const count = selectedTaskIds.length;
+    setTasks((prev) => prev.filter((t) => !selectedTaskIds.includes(t.id)));
+    setSelectedTaskIds([]);
+    setPurgedMessage(`Re-queued ${count} selected tasks with Supervised CDP Solver.`);
+    setTimeout(() => setPurgedMessage(null), 3000);
+  };
+
+  const handleBulkPurge = () => {
+    if (isViewer || selectedTaskIds.length === 0) return;
+    const count = selectedTaskIds.length;
+    setTasks((prev) => prev.filter((t) => !selectedTaskIds.includes(t.id)));
+    setSelectedTaskIds([]);
+    setPurgedMessage(`Purged ${count} selected tasks from Pending Entry List.`);
+    setTimeout(() => setPurgedMessage(null), 3000);
+  };
 
   const handleRequeue = (id: string) => {
     if (isViewer) return;
@@ -99,20 +145,76 @@ export function DlqView({ currentUser, onDebugInInspector }: DlqViewProps) {
               Tasks exceeding retry backoff budgets or intercepted by anti-bot walls stored in <code className="text-[#F8FAFC] font-mono">umbrust:jobs:dlq</code>
             </p>
           </div>
-          {tasks.length > 0 && (
-            <button
-              onClick={handlePurgeAll}
-              disabled={isViewer}
-              title={isViewer ? 'Admin privileges required to purge DLQ' : undefined}
-              className={`px-3.5 py-1.5 rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 ${
-                isViewer
-                  ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
-                  : 'bg-[#EF4444] hover:bg-[#EF4444]/90 text-white cursor-pointer'
-              }`}
-            >
-              <Trash2 className="w-3.5 h-3.5" /> Purge All Quarantined ({tasks.length})
-            </button>
-          )}
+
+          <div className="flex items-center gap-2">
+            {selectedTaskIds.length > 0 && (
+              <>
+                <button
+                  onClick={handleBulkRequeue}
+                  disabled={isViewer}
+                  title={isViewer ? 'Operator privileges required' : undefined}
+                  className={`px-3 py-1.5 rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 ${
+                    isViewer
+                      ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
+                      : 'bg-[#22C55E] hover:bg-[#22C55E]/90 text-[#0F172A] cursor-pointer'
+                  }`}
+                >
+                  <Bot className="w-3.5 h-3.5" /> Re-queue Selected ({selectedTaskIds.length})
+                </button>
+                <button
+                  onClick={handleBulkPurge}
+                  disabled={isViewer}
+                  title={isViewer ? 'Admin privileges required' : undefined}
+                  className={`px-3 py-1.5 rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 ${
+                    isViewer
+                      ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
+                      : 'bg-red-950/60 hover:bg-red-900/80 text-red-300 border border-red-800/60 cursor-pointer'
+                  }`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Purge Selected ({selectedTaskIds.length})
+                </button>
+              </>
+            )}
+
+            {tasks.length > 0 && (
+              <button
+                onClick={handlePurgeAll}
+                disabled={isViewer}
+                title={isViewer ? 'Admin privileges required to purge DLQ' : undefined}
+                className={`px-3.5 py-1.5 rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 ${
+                  isViewer
+                    ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
+                    : 'bg-[#EF4444] hover:bg-[#EF4444]/90 text-white cursor-pointer'
+                }`}
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Purge All ({tasks.length})
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Filter & Bulk Select Toolbar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-[#475569]/30 text-xs font-mono">
+          <label className="flex items-center gap-2 cursor-pointer text-[#94A3B8] hover:text-[#F8FAFC]">
+            <input
+              type="checkbox"
+              checked={selectedTaskIds.length > 0 && selectedTaskIds.length === filteredTasks.length}
+              onChange={(e) => handleSelectAll(e.target.checked)}
+              className="accent-[#22C55E] rounded"
+            />
+            <span>Select All ({filteredTasks.length} visible)</span>
+          </label>
+
+          <div className="relative">
+            <input
+              type="text"
+              value={searchFilter}
+              onChange={(e) => setSearchFilter(e.target.value)}
+              placeholder="Search by URL, error reason, or spider..."
+              className="bg-[#090D16] border border-[#475569]/60 rounded pl-7 pr-3 py-1 text-xs font-mono text-[#F8FAFC] focus:outline-none focus:border-[#22C55E] w-64"
+            />
+            <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-2 top-2" />
+          </div>
         </div>
 
         {purgedMessage && (
@@ -136,17 +238,28 @@ export function DlqView({ currentUser, onDebugInInspector }: DlqViewProps) {
         </div>
       ) : (
         <div className="space-y-4">
-          {tasks.map((task) => {
+          {filteredTasks.map((task) => {
             const isSchemaFailure = task.reason.toLowerCase().includes('schema');
             const isDiffOpen = expandedDiffTaskId === task.id;
+            const isSelected = selectedTaskIds.includes(task.id);
 
             return (
               <div
                 key={task.id}
-                className="bg-[#090D16] p-5 rounded-lg border border-[#EF4444]/40 font-mono text-xs space-y-3 shadow-lg"
+                className={`p-5 rounded-lg border font-mono text-xs space-y-3 shadow-lg transition-all ${
+                  isSelected
+                    ? 'bg-[#090D16] border-[#22C55E] ring-1 ring-[#22C55E]/40'
+                    : 'bg-[#090D16] border-[#EF4444]/40'
+                }`}
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#475569]/30 pb-3">
                   <div className="flex items-center gap-2 text-[#EF4444] font-bold">
+                    <input
+                      type="checkbox"
+                      checked={isSelected}
+                      onChange={() => handleToggleSelect(task.id)}
+                      className="accent-[#22C55E] rounded mr-1 cursor-pointer"
+                    />
                     <AlertTriangle className="w-4 h-4" />
                     <span>{task.task_id}</span>
                     <span className="text-[10px] bg-[#EF4444]/10 text-[#EF4444] px-2 py-0.5 rounded border border-[#EF4444]/30">

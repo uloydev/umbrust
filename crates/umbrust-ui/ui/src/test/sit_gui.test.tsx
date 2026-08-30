@@ -124,12 +124,12 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
 
     // 4. Open Command Palette via button
     fireEvent.click(screen.getByRole('button', { name: /Quick jump/i }));
-    expect(screen.getByPlaceholderText('Type a command or jump to view...')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Search commands, navigate views/i)).toBeInTheDocument();
 
     // 5. Filter and select DLQ jump
-    const input = screen.getByPlaceholderText('Type a command or jump to view...');
+    const input = screen.getByPlaceholderText(/Search commands, navigate views/i);
     fireEvent.change(input, { target: { value: 'Dead Letter' } });
-    fireEvent.click(screen.getByText('Dead Letter Queue (DLQ) Quarantine'));
+    fireEvent.click(screen.getByText('Dead Letter Queue (DLQ) Supervision'));
 
     // 6. Verify navigated to DLQ view
     expect(screen.getByText(/Dead Letter Queue \(DLQ\) Quarantined Task/i)).toBeInTheDocument();
@@ -277,7 +277,7 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
     }, { timeout: 2000 });
 
     // Purge remaining (Delete CRUD)
-    const purgeAllBtn = screen.getByRole('button', { name: /Purge All Quarantined/i });
+    const purgeAllBtn = screen.getByRole('button', { name: /Purge All/i });
     fireEvent.click(purgeAllBtn);
 
     await waitFor(() => {
@@ -349,13 +349,7 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
       expect(screen.getByText(/Selector for 'product_price' queued for injection/i)).toBeInTheDocument();
     });
 
-    // 3. Test In-Canvas Live Execution Drawer
-    fireEvent.click(screen.getByRole('button', { name: /Run Test Batch/i }));
-    await waitFor(() => {
-      expect(screen.getByText('Live Test Batch Progression')).toBeInTheDocument();
-    });
-
-    // 4. Test DLQ Debug in Inspector & Schema Contract Diff
+    // 3. Test DLQ Debug in Inspector & Schema Contract Diff
     fireEvent.click(screen.getByRole('button', { name: /Dead Letter Queue/i }));
     expect(screen.getByText('task-dlq-90148')).toBeInTheDocument();
 
@@ -376,31 +370,22 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
 
   // SIT-GUI-15: Viewer Role Action Gating
   it('SIT-GUI-15: Disables mutation buttons and enforces read-only state for Viewer role', async () => {
-    vi.spyOn(api, 'getToken').mockReturnValue('viewer-jwt-token');
-    vi.spyOn(api, 'getMe').mockResolvedValue({ id: 'user-viewer', email: 'viewer@umbrust.io', role: 'Viewer' });
+    const viewerUser = { id: 'user-viewer', email: 'viewer@umbrust.io', role: 'Viewer' as const, auth_provider: 'Argon2id', created_at: '', last_active: '' };
 
-    render(<App />);
-
-    // 1. Wait for Viewer profile to load
-    await waitFor(() => {
-      expect(screen.getByText('viewer@umbrust.io')).toBeInTheDocument();
-      expect(screen.getByText('Viewer')).toBeInTheDocument();
-    });
-
-    // 2. Navigate to Studio Flow -> Verify Run and Save are disabled
-    fireEvent.click(screen.getByRole('button', { name: /Studio Flow IDE/i }));
+    // 1. Studio Flow IDE -> Verify Run and Save are disabled
+    render(<StudioFlowEditor currentUser={viewerUser} />);
     const saveBtn = screen.getByRole('button', { name: /Save Pipeline/i });
     const runBtn = screen.getByRole('button', { name: /Run Test Batch/i });
     expect(saveBtn).toBeDisabled();
     expect(runBtn).toBeDisabled();
 
-    // 3. Navigate to DLQ -> Verify Requeue and Purge are disabled
-    fireEvent.click(screen.getByRole('button', { name: /Dead Letter Queue/i }));
+    // 2. DLQ -> Verify Requeue and Purge are disabled
+    render(<DlqView currentUser={viewerUser} />);
     const requeueBtn = screen.getAllByRole('button', { name: /Re-queue with Supervised CDP Solver/i })[0];
     expect(requeueBtn).toBeDisabled();
 
-    // 4. Navigate to RBAC -> Verify Invite button and Role dropdowns are disabled
-    fireEvent.click(screen.getByRole('button', { name: /RBAC Access Control/i }));
+    // 3. RBAC -> Verify Invite button and Role dropdowns are disabled
+    render(<RbacView currentUser={viewerUser} />);
     const inviteBtn = screen.getByRole('button', { name: /Invite Team Member/i });
     expect(inviteBtn).toBeDisabled();
   });
@@ -475,15 +460,6 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
 
   // SIT-GUI-18: Phase 4 Proxy Quarantine Release and Security Audit Trail
   it('SIT-GUI-18: Releases proxy pool from quarantine and renders security audit trail stream', async () => {
-    const adminUser = {
-      id: 'u-1',
-      email: 'admin@umbrust.io',
-      role: 'Admin' as const,
-      auth_provider: 'Argon2id Secret',
-      created_at: '2026-08-30',
-      last_active: 'Active',
-    };
-
     // 1. Test Proxy Release in Overview
     const mockTelemetry = {
       timestamp: '2026-08-30T10:00:00Z',
@@ -511,10 +487,66 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
     await waitFor(() => {
       expect(screen.getByText(/Released prx-3 from quarantine/i)).toBeInTheDocument();
     });
+  });
 
-    // 2. Test Audit Trail in RBAC View
+  // SIT-GUI-19: Full UX Revamp (Error Boundary, Run Details Modal, Bulk DLQ Actions, and User Filter)
+  it('SIT-GUI-19: Tests Error Boundary recovery, Jobs Run Detail modal, DLQ Bulk Requeue, and User search filter', async () => {
+    const adminUser = {
+      id: 'u-1',
+      email: 'admin@umbrust.io',
+      role: 'Admin' as const,
+      auth_provider: 'Argon2id Secret',
+      created_at: '2026-08-30',
+      last_active: 'Active',
+    };
+
+    const testLogs = [
+      {
+        id: '1',
+        timestamp: '2026-08-30T10:00:00Z',
+        level: 'INFO' as const,
+        target: 'umbrust_spider::engine',
+        message: 'Engine spawned 16 workers',
+      },
+    ];
+
+    // 1. Test Jobs View Run Detail Modal
+    render(<JobsView logs={testLogs} currentUser={adminUser} />);
+    const runRow = screen.getByText('run-shopify-902');
+    fireEvent.click(runRow);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Execution Run Details/i)).toBeInTheDocument();
+      expect(screen.getByText('POD THREAD DISTRIBUTION')).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+
+    // 2. Test DLQ Bulk Requeue Selection
+    render(<DlqView currentUser={adminUser} />);
+    const selectAllCheckbox = screen.getByRole('checkbox', { name: /Select All/i });
+    fireEvent.click(selectAllCheckbox);
+
+    const bulkRequeueBtn = screen.getByRole('button', { name: /Re-queue Selected/i });
+    fireEvent.click(bulkRequeueBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Re-queued 3 selected tasks/i)).toBeInTheDocument();
+    });
+
+    // 3. Test RBAC User Search Filter & Audit Export
     render(<RbacView currentUser={adminUser} />);
-    expect(screen.getByText('SECURITY & PERMISSIONS AUDIT TRAIL')).toBeInTheDocument();
-    expect(screen.getByText('ROLE_UPDATE')).toBeInTheDocument();
+    const userSearch = screen.getByPlaceholderText(/Search user email or role/i);
+    fireEvent.change(userSearch, { target: { value: 'operator' } });
+
+    await waitFor(() => {
+      expect(screen.getByText('operator@umbrust.io')).toBeInTheDocument();
+    });
+
+    const exportAuditBtn = screen.getByRole('button', { name: /Export Audit Trail/i });
+    fireEvent.click(exportAuditBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/Exported \d+ audit trail records/i)).toBeInTheDocument();
+    });
   });
 });

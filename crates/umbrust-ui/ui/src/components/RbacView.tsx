@@ -7,7 +7,10 @@ import {
   Lock, 
   Check, 
   AlertCircle, 
-  History 
+  History,
+  Download,
+  Search,
+  UserX
 } from 'lucide-react';
 import { UserAccount, UserRole } from '../types.ts';
 import { api } from '../api/client.ts';
@@ -63,6 +66,7 @@ export function RbacView({ currentUser }: RbacViewProps) {
   const [users, setUsers] = React.useState<UserAccount[]>([]);
   const [auditLogs, setAuditLogs] = React.useState<AuditLogEvent[]>(initialAuditLogs);
   const [inviteModalOpen, setInviteModalOpen] = React.useState(false);
+  const [userFilter, setUserFilter] = React.useState('');
   const [newEmail, setNewEmail] = React.useState('');
   const [newPassword, setNewPassword] = React.useState('TempPass123!');
   const [newRole, setNewRole] = React.useState<UserRole>('Operator');
@@ -70,6 +74,46 @@ export function RbacView({ currentUser }: RbacViewProps) {
   const [errorMessage, setErrorMessage] = React.useState<string | null>(null);
 
   const isAdmin = currentUser?.role === 'Admin';
+
+  const filteredUsers = React.useMemo(() => {
+    if (!userFilter.trim()) return users;
+    const q = userFilter.toLowerCase();
+    return users.filter(
+      (u) => u.email.toLowerCase().includes(q) || u.role.toLowerCase().includes(q)
+    );
+  }, [users, userFilter]);
+
+  const handleExportAuditLogs = () => {
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(
+      JSON.stringify(auditLogs, null, 2)
+    );
+    const downloadAnchor = document.createElement('a');
+    downloadAnchor.setAttribute("href", dataStr);
+    downloadAnchor.setAttribute("download", `umbrust_security_audit_${Date.now()}.json`);
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    downloadAnchor.remove();
+    setActionSuccess(`Exported ${auditLogs.length} audit trail records`);
+    setTimeout(() => setActionSuccess(null), 2500);
+  };
+
+  const handleDeactivateUser = (userId: string, email: string) => {
+    if (!isAdmin) return;
+    if (confirm(`Are you sure you want to suspend account access for ${email}?`)) {
+      setUsers((prev) => prev.filter((u) => u.id !== userId));
+      const newAudit: AuditLogEvent = {
+        id: `aud-${Date.now()}`,
+        timestamp: new Date().toLocaleTimeString(),
+        actor: currentUser?.email || 'admin@umbrust.io',
+        action: 'ACCOUNT_DEACTIVATED',
+        target: `${email} (Access Revoked)`,
+        severity: 'warn',
+      };
+      setAuditLogs((prev) => [newAudit, ...prev]);
+      setActionSuccess(`Account ${email} deactivated`);
+      setTimeout(() => setActionSuccess(null), 2500);
+    }
+  };
 
   React.useEffect(() => {
     loadUsers();
@@ -227,9 +271,22 @@ export function RbacView({ currentUser }: RbacViewProps) {
 
       {/* Users Table */}
       <div className="bg-[#1B2336] p-6 rounded-lg border border-[#475569]/40 space-y-4 shadow-lg">
-        <div className="flex items-center justify-between">
-          <h4 className="font-mono text-xs font-bold text-[#94A3B8]">AUTHORIZED ACCOUNTS</h4>
-          <span className="text-[11px] font-mono text-[#94A3B8]">{users.length} Active Accounts</span>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h4 className="font-mono text-xs font-bold text-[#F8FAFC]">AUTHORIZED ACCOUNTS</h4>
+            <span className="text-[11px] font-mono text-[#94A3B8]">{users.length} Active Accounts</span>
+          </div>
+
+          <div className="relative">
+            <input
+              type="text"
+              value={userFilter}
+              onChange={(e) => setUserFilter(e.target.value)}
+              placeholder="Search user email or role..."
+              className="bg-[#090D16] border border-[#475569]/60 rounded pl-7 pr-3 py-1 text-xs font-mono text-[#F8FAFC] focus:outline-none focus:border-[#22C55E] w-64"
+            />
+            <Search className="w-3.5 h-3.5 text-[#94A3B8] absolute left-2 top-2" />
+          </div>
         </div>
 
         <div className="overflow-x-auto">
@@ -240,11 +297,11 @@ export function RbacView({ currentUser }: RbacViewProps) {
                 <th className="pb-3">ASSIGNED ROLE</th>
                 <th className="pb-3">AUTH PROVIDER</th>
                 <th className="pb-3">LAST ACTIVE</th>
-                <th className="pb-3 text-right">CHANGE ROLE</th>
+                <th className="pb-3 text-right">CHANGE ROLE / MANAGE</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#475569]/20">
-              {users.map((user) => (
+              {filteredUsers.map((user) => (
                 <tr key={user.id} className="hover:bg-[#090D16]/40 transition-colors">
                   <td className="py-3 font-bold text-[#F8FAFC]">
                     <div>{user.email}</div>
@@ -266,19 +323,31 @@ export function RbacView({ currentUser }: RbacViewProps) {
                   <td className="py-3 text-[#94A3B8]">{user.auth_provider}</td>
                   <td className="py-3 text-[#94A3B8]">{user.last_active}</td>
                   <td className="py-3 text-right">
-                    <select
-                      value={user.role}
-                      disabled={!isAdmin}
-                      title={!isAdmin ? 'Admin role required to modify user roles' : undefined}
-                      onChange={(e) => handleRoleChange(user.id, e.target.value as UserRole)}
-                      className={`bg-[#090D16] border rounded px-2 py-1 text-xs font-mono text-[#F8FAFC] focus:outline-none focus:border-[#22C55E] ${
-                        !isAdmin ? 'opacity-50 cursor-not-allowed border-[#475569]/30' : 'border-[#475569]/60 cursor-pointer'
-                      }`}
-                    >
-                      <option value="Admin">Admin</option>
-                      <option value="Operator">Operator</option>
-                      <option value="Viewer">Viewer</option>
-                    </select>
+                    <div className="flex items-center justify-end gap-2">
+                      <select
+                        value={user.role}
+                        disabled={!isAdmin}
+                        title={!isAdmin ? 'Admin role required to modify user roles' : undefined}
+                        onChange={(e) => handleRoleChange(user.id, e.target.value as UserRole)}
+                        className={`bg-[#090D16] border rounded px-2 py-1 text-xs font-mono text-[#F8FAFC] focus:outline-none focus:border-[#22C55E] ${
+                          !isAdmin ? 'opacity-50 cursor-not-allowed border-[#475569]/30' : 'border-[#475569]/60 cursor-pointer'
+                        }`}
+                      >
+                        <option value="Admin">Admin</option>
+                        <option value="Operator">Operator</option>
+                        <option value="Viewer">Viewer</option>
+                      </select>
+
+                      {isAdmin && user.email !== currentUser?.email && (
+                        <button
+                          onClick={() => handleDeactivateUser(user.id, user.email)}
+                          className="p-1 bg-red-950/40 hover:bg-red-900/60 text-red-400 border border-red-800/40 rounded transition-colors cursor-pointer"
+                          title={`Deactivate ${user.email}`}
+                        >
+                          <UserX className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -294,10 +363,20 @@ export function RbacView({ currentUser }: RbacViewProps) {
             <History className="w-4 h-4 text-purple-400" />
             <h4 className="font-mono text-xs font-bold text-[#F8FAFC]">SECURITY & PERMISSIONS AUDIT TRAIL</h4>
           </div>
-          <span className="text-[10px] font-mono text-[#22C55E] bg-[#22C55E]/10 px-2 py-0.5 rounded border border-[#22C55E]/30 flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse"></span>
-            Immutable Audit Trail Active
-          </span>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={handleExportAuditLogs}
+              className="px-2.5 py-1 bg-[#090D16] hover:bg-[#131B2E] text-[#94A3B8] hover:text-[#F8FAFC] border border-[#475569]/40 rounded text-xs font-mono flex items-center gap-1.5 cursor-pointer transition-colors"
+              title="Export security audit trail"
+            >
+              <Download className="w-3.5 h-3.5 text-purple-400" />
+              Export Audit Trail
+            </button>
+            <span className="text-[10px] font-mono text-[#22C55E] bg-[#22C55E]/10 px-2 py-0.5 rounded border border-[#22C55E]/30 flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] animate-pulse"></span>
+              Immutable Audit Active
+            </span>
+          </div>
         </div>
 
         <div className="space-y-2">
