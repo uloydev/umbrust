@@ -41,6 +41,8 @@ check:
 
 test:
 	RUST_BACKTRACE=1 cargo test --workspace --all-targets -- --nocapture
+	@PYTHONPATH=crates/umbrust-py/python python3 -m pytest crates/umbrust-py/tests/
+	@cd crates/umbrust-ui/ui && npm test
 
 lint:
 	cargo clippy --workspace --all-targets --all-features -- -D warnings
