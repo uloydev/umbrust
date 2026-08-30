@@ -15,5 +15,8 @@ pub use link_extractor::LinkExtractor;
 pub use proxy::{ProxyNode, ProxyPool};
 pub use robots::{RobotsComplianceEngine, RobotsPolicy};
 pub use session::SessionManager;
-pub use templates::{CrawlEngine, CrawlPipelineConfig, ShopifySpider, SitemapSpider, Spider};
+pub use templates::{
+    ConfigurableSpider, CrawlEngine, CrawlPipelineConfig, ShopifySpider, SitemapSpider, Spider,
+    SpiderConfigSchema,
+};
 pub use throttle::AutoThrottleEngine;

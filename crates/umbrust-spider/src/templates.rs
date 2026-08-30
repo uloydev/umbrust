@@ -22,6 +22,106 @@ pub trait Spider: Send + Sync {
     async fn parse(&self, response: RawResponse) -> Result<Vec<Value>, UmbrustError>;
 }
 
+#[derive(Debug, serde::Deserialize)]
+pub struct SpiderConfigSchema {
+    pub version: Option<u32>,
+    pub spider_name: Option<String>,
+    pub concurrency: Option<usize>,
+    pub tls_profile: Option<String>,
+    pub start_urls: Option<Vec<String>>,
+    pub selectors: Option<std::collections::HashMap<String, String>>,
+}
+
+pub struct ConfigurableSpider {
+    pub name: String,
+    pub start_urls: Vec<String>,
+    pub selectors: std::collections::HashMap<String, String>,
+}
+
+impl ConfigurableSpider {
+    pub fn from_yaml_or_json(content: &str) -> Result<Self, UmbrustError> {
+        let mut name = "Dynamic Spider".to_string();
+        let mut start_urls = Vec::new();
+        let mut selectors = std::collections::HashMap::new();
+
+        // Simple line parser for key-value YAML format
+        let lines: Vec<&str> = content.lines().collect();
+        let mut in_start_urls = false;
+        let mut in_selectors = false;
+
+        for line in lines {
+            let trimmed = line.trim();
+            if trimmed.is_empty() || trimmed.starts_with('#') {
+                continue;
+            }
+
+            if trimmed.starts_with("spider_name:") {
+                let val = trimmed
+                    .trim_start_matches("spider_name:")
+                    .trim()
+                    .trim_matches('"');
+                name = val.to_string();
+                in_start_urls = false;
+                in_selectors = false;
+            } else if trimmed.starts_with("start_urls:") {
+                in_start_urls = true;
+                in_selectors = false;
+            } else if trimmed.starts_with("selectors:") {
+                in_selectors = true;
+                in_start_urls = false;
+            } else if in_start_urls && trimmed.starts_with('-') {
+                let url = trimmed.trim_start_matches('-').trim().trim_matches('"');
+                start_urls.push(url.to_string());
+            } else if in_selectors && trimmed.contains(':') {
+                let parts: Vec<&str> = trimmed.splitn(2, ':').collect();
+                if parts.len() == 2 {
+                    let k = parts[0].trim().to_string();
+                    let v = parts[1].trim().trim_matches('"').to_string();
+                    selectors.insert(k, v);
+                }
+            }
+        }
+
+        if start_urls.is_empty() {
+            start_urls.push("https://quotes.toscrape.com".to_string());
+        }
+
+        Ok(Self {
+            name,
+            start_urls,
+            selectors,
+        })
+    }
+}
+
+#[async_trait]
+impl Spider for ConfigurableSpider {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn start_urls(&self) -> Vec<String> {
+        self.start_urls.clone()
+    }
+
+    async fn parse(&self, response: RawResponse) -> Result<Vec<Value>, UmbrustError> {
+        let text = response.text_lossy();
+        let mut item = serde_json::Map::new();
+        item.insert("url".to_string(), Value::String(response.final_url));
+        item.insert("status".to_string(), Value::Number(response.status.into()));
+
+        if let Ok(doc) = Document::parse(&text) {
+            for (key, selector) in &self.selectors {
+                if let Ok(Some(v)) = doc.css_first(selector) {
+                    item.insert(key.clone(), Value::String(v));
+                }
+            }
+        }
+
+        Ok(vec![Value::Object(item)])
+    }
+}
+
 #[derive(Clone)]
 pub struct CrawlPipelineConfig {
     pub concurrency: usize,
