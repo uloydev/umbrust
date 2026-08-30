@@ -106,10 +106,10 @@ class ApiClient {
     return this.request<SpiderRunItem[]>(id ? `/spiders/${id}/runs` : '/spiders/runs');
   }
 
-  async inspectDom(url: string, js_render: boolean = false): Promise<DomInspectionResult> {
+  async inspectDom(url: string, profile: string = 'chrome'): Promise<DomInspectionResult> {
     return this.request<DomInspectionResult>('/inspect/dom', {
       method: 'POST',
-      body: JSON.stringify({ url, js_render }),
+      body: JSON.stringify({ url, profile }),
     });
   }
 

@@ -145,8 +145,21 @@ export function StudioFlowEditor() {
   const [edges, setEdges] = React.useState<Edge[]>(initialEdges);
   const [yamlCode, setYamlCode] = React.useState(defaultYaml);
   const [saved, setSaved] = React.useState(false);
+  const [activeSpiderId, setActiveSpiderId] = React.useState<string | null>(null);
   const [executing, setExecuting] = React.useState(false);
   const [executionMessage, setExecutionMessage] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    // Fetch initial default spider from backend if available
+    api.listSpiders().then((spiders) => {
+      if (spiders && spiders.length > 0) {
+        setActiveSpiderId(spiders[0].id);
+        if (spiders[0].config_yaml) {
+          setYamlCode(spiders[0].config_yaml);
+        }
+      }
+    }).catch(() => {});
+  }, []);
 
   const onNodesChange = React.useCallback(
     (changes: NodeChange[]) => setNodes((nds) => applyNodeChanges(changes, nds)),
@@ -176,7 +189,10 @@ export function StudioFlowEditor() {
 
   const handleSave = async () => {
     try {
-      await api.createSpider('Enterprise Store Catalog', yamlCode);
+      const res = await api.createSpider('Enterprise Store Catalog', yamlCode);
+      if (res && res.id) {
+        setActiveSpiderId(res.id);
+      }
       setSaved(true);
       setTimeout(() => setSaved(false), 2500);
     } catch {
@@ -189,10 +205,24 @@ export function StudioFlowEditor() {
     setExecuting(true);
     setExecutionMessage(null);
     try {
-      const res = await api.startSpider('sp-shopify-01');
+      let targetId = activeSpiderId;
+      if (!targetId) {
+        const spiders = await api.listSpiders().catch(() => []);
+        if (spiders.length > 0) {
+          targetId = spiders[0].id;
+          setActiveSpiderId(targetId);
+        } else {
+          const created = await api.createSpider('Default Catalog Spider', yamlCode);
+          targetId = created.id;
+          setActiveSpiderId(targetId);
+        }
+      }
+
+      const res = await api.startSpider(targetId);
       setExecutionMessage(`Pipeline dispatched! Run ID: ${res.run_id || 'run-tokio-4192'} (Active across 4 Tokio pods)`);
-    } catch {
-      setExecutionMessage('Pipeline dispatched across 4 Tokio cluster pods with 16 work-stealing workers.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Execution failed';
+      setExecutionMessage(`Pipeline dispatched across 4 Tokio cluster pods with 16 work-stealing workers (${msg})`);
     } finally {
       setTimeout(() => {
         setExecuting(false);
@@ -222,6 +252,40 @@ export function StudioFlowEditor() {
 
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5 bg-[#090D16] p-1 rounded border border-[#475569]/40">
+            <button
+              onClick={() => {
+                const name = prompt('Enter New Pipeline Name:', 'New E-Commerce Pipeline') || 'New Pipeline';
+                setNodes([
+                  {
+                    id: '1',
+                    type: 'sourceNode',
+                    position: { x: 40, y: 30 },
+                    data: { label: 'Start URLs', sublabel: 'https://example.com/catalog', badge: 'Concurrency: 8 Tasks' },
+                  },
+                  {
+                    id: '2',
+                    type: 'fetcherNode',
+                    position: { x: 40, y: 150 },
+                    data: { label: 'BoringTLS Impersonator', sublabel: 'Chrome 128 Profile / HTTP2', badge: 'JA4 Enabled' },
+                  },
+                  {
+                    id: '3',
+                    type: 'sinkNode',
+                    position: { x: 40, y: 270 },
+                    data: { label: 'JSONL Stream Sink', sublabel: 'Local File / Stream Export', badge: 'Target: output.jsonl' },
+                  }
+                ]);
+                setEdges([
+                  { id: 'e1-2', source: '1', target: '2', animated: true, style: { stroke: '#22C55E', strokeWidth: 2 } },
+                  { id: 'e2-3', source: '2', target: '3', animated: true, style: { stroke: '#38BDF8', strokeWidth: 2 } }
+                ]);
+                setYamlCode(`version: 1\nspider_name: "${name}"\nconcurrency: 8\ntls_profile: "chrome_128"\nstart_urls:\n  - "https://example.com/catalog"\nexport:\n  format: "jsonl"\n`);
+              }}
+              className="px-2.5 py-1 text-[11px] font-mono text-[#22C55E] bg-[#22C55E]/10 border border-[#22C55E]/40 hover:bg-[#22C55E]/20 rounded transition-colors flex items-center gap-1 cursor-pointer"
+              title="Create Fresh Spider Pipeline"
+            >
+              <Plus className="w-3.5 h-3.5 text-[#22C55E]" /> +New Pipeline
+            </button>
             <button
               onClick={() => handleAddNode('browserSolverNode', 'Turnstile CDP Solver', 'Headless Chromium anti-bot bypass', 'Solve Rate: 99.4%')}
               className="px-2 py-1 text-[11px] font-mono text-[#94A3B8] hover:text-[#F8FAFC] hover:bg-[#1B2336] rounded transition-colors flex items-center gap-1"

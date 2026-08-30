@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { SpiderRunItem, LogEntry } from '../types.ts';
+import { api } from '../api/client.ts';
 
 interface JobsViewProps {
   logs: LogEntry[];
@@ -52,6 +53,24 @@ export function JobsView({ logs }: JobsViewProps) {
   const [searchQuery, setSearchQuery] = React.useState<string>('');
   const [actionFeedback, setActionFeedback] = React.useState<string | null>(null);
   const parentRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    // Fetch live runs from backend storage
+    api.listSpiderRuns().then((backendRuns) => {
+      if (backendRuns && backendRuns.length > 0) {
+        const mappedRuns: SpiderRunItem[] = backendRuns.map((r: any) => ({
+          id: r.id || 'run-1',
+          spider_id: r.spider_id || 'sp-active',
+          status: (r.status as 'running' | 'completed' | 'paused' | 'failed') || 'completed',
+          items_scraped: r.items_count !== undefined ? r.items_count : (r.items_scraped || 0),
+          error_rate: r.errors_count ? (r.errors_count / Math.max(1, (r.items_count || 1))) : (r.error_rate || 0.00),
+          started_at: r.started_at ? new Date(r.started_at).toLocaleTimeString() : 'Just now',
+          duration: r.ended_at ? 'Completed' : 'Running',
+        }));
+        setRuns(mappedRuns);
+      }
+    }).catch(() => {});
+  }, []);
 
   const filteredLogs = React.useMemo(() => {
     return logs.filter((log) => {

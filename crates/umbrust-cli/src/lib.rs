@@ -114,13 +114,19 @@ pub mod cli {
                 let fetcher = BoringTlsFetcher::new(fp_profile);
                 let spec = RequestSpec::new(&url);
 
-                if let Ok(resp) = fetcher.fetch(&spec).await {
-                    if markdown {
-                        let md = MarkdownExtractor::to_markdown(&resp.text_lossy());
-                        println!("{}", md);
-                    } else {
-                        println!("Status: {}", resp.status);
-                        println!("Body: {} bytes", resp.body.len());
+                match fetcher.fetch(&spec).await {
+                    Ok(resp) => {
+                        if markdown {
+                            let md = MarkdownExtractor::to_markdown(&resp.text_lossy());
+                            println!("{}", md);
+                        } else {
+                            println!("Status: {}", resp.status);
+                            println!("Body: {} bytes", resp.body.len());
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("Fetch Error: {}", e);
+                        return Err(e);
                     }
                 }
             }

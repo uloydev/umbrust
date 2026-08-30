@@ -30,7 +30,7 @@ export function DomInspectorView() {
     setInspecting(true);
     setErrorMessage(null);
     try {
-      const res = await api.inspectDom(targetUrl, false);
+      const res = await api.inspectDom(targetUrl, profile);
       setResults(res);
       setSelectedNodeIndex(0);
     } catch (err: unknown) {

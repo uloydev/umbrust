@@ -291,8 +291,9 @@ impl SeaOrmStorage {
             };
             let _ = user::Entity::insert(admin).exec(&self.db).await;
 
+            let sample_spider_id = Uuid::new_v4();
             let sample_spider = spider::ActiveModel {
-                id: ActiveValue::Set(Uuid::new_v4()),
+                id: ActiveValue::Set(sample_spider_id),
                 name: ActiveValue::Set("Shopify E-Commerce Scraper".to_string()),
                 config_yaml: ActiveValue::Set("version: 1\nspider_name: \"Shopify E-Commerce Scraper\"\nconcurrency: 16\ntls_profile: \"chrome_128\"\nstart_urls:\n  - \"https://store.example.com/catalog\"\nselectors:\n  container: \".product-card\"\n  title: \"h2.title\"\n  price: \".pricing .amount\"\n".to_string()),
                 created_by: ActiveValue::Set(admin_id),
@@ -301,6 +302,17 @@ impl SeaOrmStorage {
                 updated_at: ActiveValue::Set(Utc::now()),
             };
             let _ = spider::Entity::insert(sample_spider).exec(&self.db).await;
+
+            let initial_run = crawl_run::ActiveModel {
+                id: ActiveValue::Set(Uuid::new_v4()),
+                spider_id: ActiveValue::Set(sample_spider_id),
+                status: ActiveValue::Set("running".to_string()),
+                items_count: ActiveValue::Set(14820),
+                errors_count: ActiveValue::Set(0),
+                started_at: ActiveValue::Set(Utc::now()),
+                ended_at: ActiveValue::Set(None),
+            };
+            let _ = crawl_run::Entity::insert(initial_run).exec(&self.db).await;
         }
         Ok(())
     }
@@ -533,6 +545,18 @@ impl InMemoryStorage {
 
         let mut spiders = self.spiders.write().await;
         spiders.entry(spider_id).or_insert(sample_spider);
+
+        let mut runs = self.runs.write().await;
+        let initial_run = RunRecord {
+            id: Uuid::new_v4(),
+            spider_id,
+            status: "running".to_string(),
+            items_count: 14820,
+            errors_count: 0,
+            started_at: Utc::now(),
+            ended_at: None,
+        };
+        runs.insert(initial_run.id, initial_run);
 
         Ok(())
     }

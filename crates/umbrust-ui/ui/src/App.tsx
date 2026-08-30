@@ -47,7 +47,11 @@ export function App() {
         .catch(() => {
           api.setToken(null);
           setCurrentUser(null);
+          setAuthModalOpen(true);
         });
+    } else {
+      // Prompt login if unauthenticated
+      setAuthModalOpen(true);
     }
   }, []);
 
@@ -245,18 +249,40 @@ export function App() {
 
         {/* Dynamic Tab Body */}
         <main className="flex-1 overflow-y-auto p-6">
-          {activeTab === 'overview' && (
-            <OverviewDashboard 
-              telemetry={telemetry} 
-              history={history} 
-              onNavigateTab={(tab) => setActiveTab(tab as TabType)} 
-            />
+          {!currentUser ? (
+            <div className="h-full flex flex-col items-center justify-center text-center p-8 space-y-4 font-mono">
+              <div className="w-16 h-16 rounded-full bg-[#EF4444]/10 border border-[#EF4444]/40 text-[#EF4444] flex items-center justify-center text-2xl">
+                <Lock className="w-8 h-8" />
+              </div>
+              <div className="space-y-1">
+                <h3 className="text-base font-bold text-[#F8FAFC]">Authentication Required</h3>
+                <p className="text-xs text-[#94A3B8] font-sans max-w-md">
+                  Please authenticate with valid operator credentials to access cluster telemetry, spider execution controls, and DOM inspection tools.
+                </p>
+              </div>
+              <button
+                onClick={() => setAuthModalOpen(true)}
+                className="px-5 py-2.5 bg-[#22C55E] hover:bg-[#22C55E]/90 text-[#0F172A] rounded font-bold text-xs transition-colors flex items-center gap-2 cursor-pointer shadow-lg"
+              >
+                <Lock className="w-4 h-4" /> Authenticate Operator
+              </button>
+            </div>
+          ) : (
+            <>
+              {activeTab === 'overview' && (
+                <OverviewDashboard 
+                  telemetry={telemetry} 
+                  history={history} 
+                  onNavigateTab={(tab) => setActiveTab(tab as TabType)} 
+                />
+              )}
+              {activeTab === 'studio' && <StudioFlowEditor />}
+              {activeTab === 'inspector' && <DomInspectorView />}
+              {activeTab === 'jobs' && <JobsView logs={logs} />}
+              {activeTab === 'dlq' && <DlqView />}
+              {activeTab === 'rbac' && <RbacView />}
+            </>
           )}
-          {activeTab === 'studio' && <StudioFlowEditor />}
-          {activeTab === 'inspector' && <DomInspectorView />}
-          {activeTab === 'jobs' && <JobsView logs={logs} />}
-          {activeTab === 'dlq' && <DlqView />}
-          {activeTab === 'rbac' && <RbacView />}
         </main>
       </div>
 
