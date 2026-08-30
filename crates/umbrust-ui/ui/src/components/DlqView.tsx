@@ -6,7 +6,10 @@ import {
   Trash2, 
   Check, 
   Bot,
-  Search
+  Search,
+  FileCode2,
+  ChevronDown,
+  ChevronUp
 } from 'lucide-react';
 import { DLQTask, InspectorRequest, UserAccount } from '../types.ts';
 
@@ -38,12 +41,24 @@ const initialDlqTasks: DLQTask[] = [
     quarantined_at: '32m ago',
     payload_json: '{\n  "filing_type": "10-K",\n  "year": 2025\n}',
   },
+  {
+    id: 'dlq-3',
+    task_id: 'task-dlq-90159',
+    url: 'https://store.example.com/item/out-of-stock-probe',
+    spider_id: 'sp-shopify-01',
+    attempts: 3,
+    max_attempts: 5,
+    reason: 'Schema contract invariant violated: Relocated node matched with similarity 0.82 but failed schema validation: Price is out of acceptable bounds (price <= 0.00)',
+    quarantined_at: '5m ago',
+    payload_json: '{\n  "title": "Industrial CNC Mill Probe",\n  "price": 0.00,\n  "sku": "PRB-001",\n  "stock_status": "Out of Stock"\n}',
+  },
 ];
 
 export function DlqView({ currentUser, onDebugInInspector }: DlqViewProps) {
   const [tasks, setTasks] = React.useState<DLQTask[]>(initialDlqTasks);
   const [requeuingId, setRequeuingId] = React.useState<string | null>(null);
   const [purgedMessage, setPurgedMessage] = React.useState<string | null>(null);
+  const [expandedDiffTaskId, setExpandedDiffTaskId] = React.useState<string | null>(null);
 
   const isViewer = currentUser?.role === 'Viewer';
 
@@ -87,7 +102,13 @@ export function DlqView({ currentUser, onDebugInInspector }: DlqViewProps) {
           {tasks.length > 0 && (
             <button
               onClick={handlePurgeAll}
-              className="px-3.5 py-1.5 bg-[#EF4444] hover:bg-[#EF4444]/90 text-white rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5"
+              disabled={isViewer}
+              title={isViewer ? 'Admin privileges required to purge DLQ' : undefined}
+              className={`px-3.5 py-1.5 rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 ${
+                isViewer
+                  ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
+                  : 'bg-[#EF4444] hover:bg-[#EF4444]/90 text-white cursor-pointer'
+              }`}
             >
               <Trash2 className="w-3.5 h-3.5" /> Purge All Quarantined ({tasks.length})
             </button>
@@ -115,95 +136,147 @@ export function DlqView({ currentUser, onDebugInInspector }: DlqViewProps) {
         </div>
       ) : (
         <div className="space-y-4">
-          {tasks.map((task) => (
-            <div
-              key={task.id}
-              className="bg-[#090D16] p-5 rounded-lg border border-[#EF4444]/40 font-mono text-xs space-y-3 shadow-lg"
-            >
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#475569]/30 pb-3">
-                <div className="flex items-center gap-2 text-[#EF4444] font-bold">
-                  <AlertTriangle className="w-4 h-4" />
-                  <span>{task.task_id}</span>
-                  <span className="text-[10px] bg-[#EF4444]/10 text-[#EF4444] px-2 py-0.5 rounded border border-[#EF4444]/30">
-                    ATTEMPTS: {task.attempts}/{task.max_attempts}
-                  </span>
-                </div>
-                <div className="text-[11px] text-[#94A3B8]">
-                  Spider: <strong className="text-[#F8FAFC]">{task.spider_id}</strong> | Quarantined: {task.quarantined_at}
-                </div>
-              </div>
+          {tasks.map((task) => {
+            const isSchemaFailure = task.reason.toLowerCase().includes('schema');
+            const isDiffOpen = expandedDiffTaskId === task.id;
 
-              <div>
-                <span className="text-[#94A3B8] text-[11px]">TARGET URL:</span>
-                <div className="text-[#F8FAFC] font-bold break-all">{task.url}</div>
-              </div>
-
-              <div>
-                <span className="text-[#94A3B8] text-[11px]">INTERCEPTION / FAILURE REASON:</span>
-                <div className="text-amber-300 bg-amber-950/30 p-2 rounded border border-amber-800/40 text-[11px] mt-1">
-                  {task.reason}
+            return (
+              <div
+                key={task.id}
+                className="bg-[#090D16] p-5 rounded-lg border border-[#EF4444]/40 font-mono text-xs space-y-3 shadow-lg"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-[#475569]/30 pb-3">
+                  <div className="flex items-center gap-2 text-[#EF4444] font-bold">
+                    <AlertTriangle className="w-4 h-4" />
+                    <span>{task.task_id}</span>
+                    <span className="text-[10px] bg-[#EF4444]/10 text-[#EF4444] px-2 py-0.5 rounded border border-[#EF4444]/30">
+                      ATTEMPTS: {task.attempts}/{task.max_attempts}
+                    </span>
+                    {isSchemaFailure && (
+                      <span className="text-[10px] bg-purple-950/60 text-purple-400 px-2 py-0.5 rounded border border-purple-800/40">
+                        0% Silent Poisoning Protected
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#94A3B8]">
+                    Spider: <strong className="text-[#F8FAFC]">{task.spider_id}</strong> | Quarantined: {task.quarantined_at}
+                  </div>
                 </div>
-              </div>
 
-              {task.payload_json && (
                 <div>
-                  <span className="text-[#94A3B8] text-[11px]">SAVED TASK CONTEXT (JSON):</span>
-                  <pre className="bg-[#131B2E] p-2.5 rounded border border-[#475569]/30 text-[11px] text-[#F8FAFC] overflow-x-auto mt-1">
-                    {task.payload_json}
-                  </pre>
+                  <span className="text-[#94A3B8] text-[11px]">TARGET URL:</span>
+                  <div className="text-[#F8FAFC] font-bold break-all">{task.url}</div>
                 </div>
-              )}
 
-              <div className="pt-2 flex flex-wrap gap-2 justify-end border-t border-[#475569]/30">
-                {onDebugInInspector && (
-                  <button
-                    onClick={() =>
-                      onDebugInInspector({
-                        url: task.url,
-                        profile: 'chrome',
-                        autoRun: true,
-                      })
-                    }
-                    className="px-3 py-1.5 bg-[#1B2336] hover:bg-[#272F42] text-amber-400 border border-amber-500/40 rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 cursor-pointer"
-                    title="Load this quarantined URL directly into DOM Inspector"
-                  >
-                    <Search className="w-3.5 h-3.5 text-amber-400" />
-                    Debug in Inspector
-                  </button>
+                <div>
+                  <span className="text-[#94A3B8] text-[11px]">INTERCEPTION / FAILURE REASON:</span>
+                  <div className="text-amber-300 bg-amber-950/30 p-2 rounded border border-amber-800/40 text-[11px] mt-1">
+                    {task.reason}
+                  </div>
+                </div>
+
+                {/* Schema Contract Side-by-Side Diff Viewer */}
+                {isSchemaFailure && (
+                  <div>
+                    <button
+                      onClick={() => setExpandedDiffTaskId(isDiffOpen ? null : task.id)}
+                      className="text-[11px] text-purple-400 hover:text-purple-300 flex items-center gap-1.5 cursor-pointer py-1 font-bold"
+                    >
+                      <FileCode2 className="w-3.5 h-3.5" />
+                      {isDiffOpen ? 'Hide Schema Contract Violation Diff' : 'Inspect Schema Contract Violation Diff (0% Poisoning)'}
+                      {isDiffOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    </button>
+
+                    {isDiffOpen && (
+                      <div className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-3 p-3 bg-[#131B2E] border border-purple-800/50 rounded-lg animate-in fade-in duration-150">
+                        <div className="space-y-1">
+                          <div className="text-[11px] text-emerald-400 font-bold flex items-center justify-between">
+                            <span>EXPECTED SCHEMA CONTRACT</span>
+                            <span className="text-[10px] bg-emerald-950/60 px-1.5 py-0.2 rounded border border-emerald-800/40">validator</span>
+                          </div>
+                          <pre className="p-2 bg-[#090D16] rounded border border-[#475569]/30 text-[11px] text-emerald-300 overflow-x-auto">
+{`struct ProductRecord {
+  title: String (min_length: 1),
+  price: f64 [0.01 .. 100000.00], // FAILED: received 0.00
+  sku: String [data-sku],
+}`}
+                          </pre>
+                        </div>
+
+                        <div className="space-y-1">
+                          <div className="text-[11px] text-[#EF4444] font-bold flex items-center justify-between">
+                            <span>EXTRACTED CANDIDATE PAYLOAD</span>
+                            <span className="text-[10px] bg-red-950/60 px-1.5 py-0.2 rounded border border-red-800/40">Rejected</span>
+                          </div>
+                          <pre className="p-2 bg-[#090D16] rounded border border-red-800/50 text-[11px] text-red-300 overflow-x-auto">
+{task.payload_json || '{\n  "price": 0.00\n}'}
+                          </pre>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
 
-                <button
-                  onClick={() => handleRequeue(task.id)}
-                  disabled={requeuingId === task.id || isViewer}
-                  title={isViewer ? 'Operator or Admin privileges required to re-queue tasks' : undefined}
-                  className={`px-3 py-1.5 rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 ${
-                    isViewer
-                      ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
-                      : 'bg-[#22C55E] hover:bg-[#22C55E]/90 text-[#0F172A] cursor-pointer disabled:opacity-50'
-                  }`}
-                >
-                  {requeuingId === task.id ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Bot className="w-3.5 h-3.5" />
+                {task.payload_json && !isDiffOpen && (
+                  <div>
+                    <span className="text-[#94A3B8] text-[11px]">SAVED TASK CONTEXT (JSON):</span>
+                    <pre className="bg-[#131B2E] p-2.5 rounded border border-[#475569]/30 text-[11px] text-[#F8FAFC] overflow-x-auto mt-1">
+                      {task.payload_json}
+                    </pre>
+                  </div>
+                )}
+
+                <div className="pt-2 flex flex-wrap gap-2 justify-end border-t border-[#475569]/30">
+                  {onDebugInInspector && (
+                    <button
+                      onClick={() =>
+                        onDebugInInspector({
+                          url: task.url,
+                          profile: 'chrome',
+                          autoRun: true,
+                        })
+                      }
+                      className="px-3 py-1.5 bg-[#1B2336] hover:bg-[#272F42] text-amber-400 border border-amber-500/40 rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 cursor-pointer"
+                      title="Load this quarantined URL directly into DOM Inspector"
+                    >
+                      <Search className="w-3.5 h-3.5 text-amber-400" />
+                      Debug in Inspector
+                    </button>
                   )}
-                  Re-queue with Supervised CDP Solver
-                </button>
-                <button
-                  onClick={() => handlePurge(task.id)}
-                  disabled={isViewer}
-                  title={isViewer ? 'Operator or Admin privileges required to purge tasks' : undefined}
-                  className={`px-3 py-1.5 rounded text-xs font-mono transition-colors flex items-center gap-1 ${
-                    isViewer
-                      ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
-                      : 'bg-[#334155] hover:bg-[#475569] text-[#F8FAFC] cursor-pointer'
-                  }`}
-                >
-                  <Trash2 className="w-3.5 h-3.5 text-red-400" /> Purge
-                </button>
+
+                  <button
+                    onClick={() => handleRequeue(task.id)}
+                    disabled={requeuingId === task.id || isViewer}
+                    title={isViewer ? 'Operator or Admin privileges required to re-queue tasks' : undefined}
+                    className={`px-3 py-1.5 rounded font-bold text-xs font-mono transition-colors flex items-center gap-1.5 ${
+                      isViewer
+                        ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
+                        : 'bg-[#22C55E] hover:bg-[#22C55E]/90 text-[#0F172A] cursor-pointer disabled:opacity-50'
+                    }`}
+                  >
+                    {requeuingId === task.id ? (
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Bot className="w-3.5 h-3.5" />
+                    )}
+                    Re-queue with Supervised CDP Solver
+                  </button>
+                  <button
+                    onClick={() => handlePurge(task.id)}
+                    disabled={isViewer}
+                    title={isViewer ? 'Operator or Admin privileges required to purge tasks' : undefined}
+                    className={`px-3 py-1.5 rounded text-xs font-mono transition-colors flex items-center gap-1 ${
+                      isViewer
+                        ? 'bg-[#1E293B] text-[#94A3B8] opacity-50 cursor-not-allowed border border-[#475569]/30'
+                        : 'bg-[#334155] hover:bg-[#475569] text-[#F8FAFC] cursor-pointer'
+                    }`}
+                  >
+                    <Trash2 className="w-3.5 h-3.5 text-red-400" /> Purge
+                  </button>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

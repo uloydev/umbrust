@@ -33,10 +33,13 @@ import {
   Code2,
   Terminal,
   ExternalLink,
-  ChevronDown
+  ChevronDown,
+  FolderOpen
 } from 'lucide-react';
 import { api } from '../api/client.ts';
-import { InjectedSelectorPayload, InspectorRequest, UserAccount, ExecutionStep } from '../types.ts';
+import { InjectedSelectorPayload, InspectorRequest, UserAccount, ExecutionStep, SpiderItem } from '../types.ts';
+import { parseSpiderYaml, astToFlowElements, astToSpiderYaml, ParsedSpiderConfig } from '../utils/astSync.ts';
+import { NodePropertiesDrawer } from './NodePropertiesDrawer.tsx';
 
 interface StudioFlowEditorProps {
   currentUser?: UserAccount | null;
@@ -167,12 +170,67 @@ export function StudioFlowEditor({
   const [executing, setExecuting] = React.useState(false);
   const [executionMessage, setExecutionMessage] = React.useState<string | null>(null);
   
+  // Pipeline management & SeaORM browser drawer
+  const [pipelineDrawerOpen, setPipelineDrawerOpen] = React.useState(false);
+  const [savedSpiders, setSavedSpiders] = React.useState<SpiderItem[]>([]);
+  
+  // Node Properties slide-over drawer
+  const [selectedNodeId, setSelectedNodeId] = React.useState<string | null>(null);
+  const [propertiesDrawerOpen, setPropertiesDrawerOpen] = React.useState(false);
+  const [parsedConfig, setParsedConfig] = React.useState<ParsedSpiderConfig>(() => parseSpiderYaml(defaultYaml));
+
   // Live in-canvas run execution drawer state
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [executionSteps, setExecutionSteps] = React.useState<ExecutionStep[]>([]);
   const [lastRunId, setLastRunId] = React.useState<string | null>(null);
 
   const isViewer = currentUser?.role === 'Viewer';
+
+  const loadSavedSpiders = React.useCallback(async () => {
+    try {
+      const list = await api.listSpiders();
+      setSavedSpiders(list || []);
+    } catch {
+      setSavedSpiders([]);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    loadSavedSpiders();
+  }, [loadSavedSpiders]);
+
+  // Bi-directional sync: When yamlCode changes, update AST and Flow Nodes
+  const handleYamlChange = React.useCallback((newYaml: string) => {
+    setYamlCode(newYaml);
+    try {
+      const ast = parseSpiderYaml(newYaml);
+      setParsedConfig(ast);
+      const { nodes: flowNodes, edges: flowEdges } = astToFlowElements(ast, (url) => {
+        onNavigateToInspector?.({ url, profile: 'chrome', autoRun: true });
+      });
+      setNodes(flowNodes);
+      setEdges(flowEdges);
+    } catch {
+      // Keep existing flow nodes if YAML is temporarily incomplete
+    }
+  }, [onNavigateToInspector]);
+
+  // When Node Properties change in Drawer, update AST, YAML, and Nodes
+  const handleConfigChangeFromDrawer = React.useCallback((newConfig: ParsedSpiderConfig) => {
+    setParsedConfig(newConfig);
+    const newYaml = astToSpiderYaml(newConfig);
+    setYamlCode(newYaml);
+    const { nodes: flowNodes, edges: flowEdges } = astToFlowElements(newConfig, (url) => {
+      onNavigateToInspector?.({ url, profile: 'chrome', autoRun: true });
+    });
+    setNodes(flowNodes);
+    setEdges(flowEdges);
+  }, [onNavigateToInspector]);
+
+  const onNodeClick = React.useCallback((_: React.MouseEvent, node: Node) => {
+    setSelectedNodeId(node.id);
+    setPropertiesDrawerOpen(true);
+  }, []);
 
   // Attach Inspect URL callback to SourceNode
   React.useEffect(() => {
@@ -385,35 +443,33 @@ export function StudioFlowEditor({
         </div>
 
         <div className="flex items-center gap-3">
+          <button
+            onClick={() => {
+              loadSavedSpiders();
+              setPipelineDrawerOpen((prev) => !prev);
+            }}
+            className="flex items-center gap-1.5 px-3 py-1.5 bg-[#090D16] hover:bg-[#1B2336] border border-[#475569]/60 text-[#F8FAFC] rounded text-xs font-mono transition-colors cursor-pointer"
+            title="Browse and load saved pipelines from SeaORM"
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-blue-400" />
+            <span>Pipelines ({savedSpiders.length})</span>
+          </button>
+
           <div className="flex items-center gap-1.5 bg-[#090D16] p-1 rounded border border-[#475569]/40">
             <button
               onClick={() => {
                 const name = prompt('Enter New Pipeline Name:', 'New E-Commerce Pipeline') || 'New Pipeline';
-                setNodes([
-                  {
-                    id: '1',
-                    type: 'sourceNode',
-                    position: { x: 40, y: 30 },
-                    data: { label: 'Start URLs', sublabel: 'https://example.com/catalog', badge: 'Concurrency: 8 Tasks' },
-                  },
-                  {
-                    id: '2',
-                    type: 'fetcherNode',
-                    position: { x: 40, y: 150 },
-                    data: { label: 'BoringTLS Impersonator', sublabel: 'Chrome 128 Profile / HTTP2', badge: 'JA4 Enabled' },
-                  },
-                  {
-                    id: '3',
-                    type: 'sinkNode',
-                    position: { x: 40, y: 270 },
-                    data: { label: 'JSONL Stream Sink', sublabel: 'Local File / Stream Export', badge: 'Target: output.jsonl' },
-                  }
-                ]);
-                setEdges([
-                  { id: 'e1-2', source: '1', target: '2', animated: true, style: { stroke: '#22C55E', strokeWidth: 2 } },
-                  { id: 'e2-3', source: '2', target: '3', animated: true, style: { stroke: '#38BDF8', strokeWidth: 2 } }
-                ]);
-                setYamlCode(`version: 1\nspider_name: "${name}"\nconcurrency: 8\ntls_profile: "chrome_128"\nstart_urls:\n  - "https://example.com/catalog"\nexport:\n  format: "jsonl"\n`);
+                const freshConfig: ParsedSpiderConfig = {
+                  version: 1,
+                  spider_name: name,
+                  concurrency: 8,
+                  tls_profile: 'chrome_128',
+                  start_urls: ['https://example.com/catalog'],
+                  selectors: { container: '.item', title: 'h1.title', price: '.price' },
+                  schema_guard: { price: { type: 'f64', min: 0.01, max: 10000.0 } },
+                  export: { format: 'jsonl', sink: 'output.jsonl' },
+                };
+                handleConfigChangeFromDrawer(freshConfig);
               }}
               className="px-2.5 py-1 text-[11px] font-mono text-[#22C55E] bg-[#22C55E]/10 border border-[#22C55E]/40 hover:bg-[#22C55E]/20 rounded transition-colors flex items-center gap-1 cursor-pointer"
               title="Create Fresh Spider Pipeline"
@@ -493,12 +549,86 @@ export function StudioFlowEditor({
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
+              onNodeClick={onNodeClick}
               nodeTypes={nodeTypes}
               fitView
             >
               <Background color="#1E293B" gap={16} />
               <Controls className="bg-[#1B2336] border-[#475569] fill-white" />
             </ReactFlow>
+
+            {/* Slide-over Node Properties Drawer */}
+            <NodePropertiesDrawer
+              isOpen={propertiesDrawerOpen}
+              onClose={() => setPropertiesDrawerOpen(false)}
+              selectedNodeId={selectedNodeId}
+              config={parsedConfig}
+              onChangeConfig={handleConfigChangeFromDrawer}
+              disabled={isViewer}
+            />
+
+            {/* Saved Pipelines Browser Modal / Drawer */}
+            {pipelineDrawerOpen && (
+              <div className="absolute inset-0 bg-black/60 z-40 flex items-center justify-center p-4">
+                <div className="bg-[#1B2336] border border-[#475569] rounded-lg max-w-lg w-full p-5 space-y-4 shadow-2xl font-mono text-xs text-[#F8FAFC]">
+                  <div className="flex items-center justify-between border-b border-[#475569]/40 pb-2">
+                    <div className="flex items-center gap-2">
+                      <FolderOpen className="w-4 h-4 text-blue-400" />
+                      <span className="font-bold">Saved Spider Pipelines (SeaORM)</span>
+                    </div>
+                    <button
+                      onClick={() => setPipelineDrawerOpen(false)}
+                      className="text-[#94A3B8] hover:text-[#F8FAFC]"
+                    >
+                      <ChevronDown className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="max-h-64 overflow-y-auto space-y-2">
+                    {savedSpiders.length === 0 ? (
+                      <div className="text-center py-6 text-[#94A3B8]">
+                        No saved pipelines found in database.
+                      </div>
+                    ) : (
+                      savedSpiders.map((sp) => (
+                        <div
+                          key={sp.id}
+                          className="bg-[#090D16] p-3 rounded border border-[#475569]/40 flex items-center justify-between hover:border-[#22C55E]/60 transition-colors"
+                        >
+                          <div className="space-y-0.5">
+                            <div className="font-bold text-[#F8FAFC]">{sp.name}</div>
+                            <div className="text-[10px] text-[#94A3B8]">{sp.id}</div>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <button
+                              onClick={() => {
+                                setActiveSpiderId(sp.id);
+                                if (sp.config_yaml) {
+                                  handleYamlChange(sp.config_yaml);
+                                }
+                                setPipelineDrawerOpen(false);
+                              }}
+                              className="px-2 py-1 bg-[#22C55E]/10 hover:bg-[#22C55E]/20 text-[#22C55E] border border-[#22C55E]/40 rounded text-[11px] font-mono cursor-pointer"
+                            >
+                              Load Pipeline
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="flex justify-end pt-2 border-t border-[#475569]/40">
+                    <button
+                      onClick={() => setPipelineDrawerOpen(false)}
+                      className="px-3 py-1.5 bg-[#334155] hover:bg-[#475569] text-[#F8FAFC] rounded text-xs cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -519,7 +649,7 @@ export function StudioFlowEditor({
               language="yaml"
               theme="vs-dark"
               value={yamlCode}
-              onChange={(v) => setYamlCode(v || '')}
+              onChange={(v) => handleYamlChange(v || '')}
               options={{
                 fontFamily: 'JetBrains Mono',
                 fontSize: 12,

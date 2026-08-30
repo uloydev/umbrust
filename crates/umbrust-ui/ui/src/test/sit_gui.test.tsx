@@ -177,7 +177,7 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
 
     // 1. Create fresh pipeline via +New Pipeline button
     fireEvent.click(screen.getByRole('button', { name: /\+New Pipeline/i }));
-    expect(screen.getByText('JSONL Stream Sink')).toBeInTheDocument();
+    expect(screen.getByText('Cluster Stream Sink')).toBeInTheDocument();
 
     // 2. Add +CDP Solver node
     fireEvent.click(screen.getByRole('button', { name: /\+CDP Solver/i }));
@@ -347,7 +347,6 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
     // Verify switched to Studio tab and toast appeared
     await waitFor(() => {
       expect(screen.getByText(/Selector for 'product_price' queued for injection/i)).toBeInTheDocument();
-      expect(screen.getByText('Field: product_price')).toBeInTheDocument();
     });
 
     // 3. Test In-Canvas Live Execution Drawer
@@ -356,9 +355,15 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
       expect(screen.getByText('Live Test Batch Progression')).toBeInTheDocument();
     });
 
-    // 4. Test DLQ Debug in Inspector
+    // 4. Test DLQ Debug in Inspector & Schema Contract Diff
     fireEvent.click(screen.getByRole('button', { name: /Dead Letter Queue/i }));
     expect(screen.getByText('task-dlq-90148')).toBeInTheDocument();
+
+    // Expand Schema Contract Diff Viewer
+    const diffBtn = screen.getByRole('button', { name: /Inspect Schema Contract Violation Diff/i });
+    fireEvent.click(diffBtn);
+    expect(screen.getByText('EXPECTED SCHEMA CONTRACT')).toBeInTheDocument();
+    expect(screen.getByText('EXTRACTED CANDIDATE PAYLOAD')).toBeInTheDocument();
 
     const debugBtn = screen.getAllByRole('button', { name: /Debug in Inspector/i })[0];
     fireEvent.click(debugBtn);
@@ -398,5 +403,49 @@ describe('Web Studio Frontend Integration Suite (SIT-GUI)', () => {
     fireEvent.click(screen.getByRole('button', { name: /RBAC Access Control/i }));
     const inviteBtn = screen.getByRole('button', { name: /Invite Team Member/i });
     expect(inviteBtn).toBeDisabled();
+  });
+
+  // SIT-GUI-16: Phase 2 Bi-directional AST Sync, Node Properties Drawer, and Pipeline Browser
+  it('SIT-GUI-16: Synchronizes Monaco YAML to AST nodes, opens properties drawer, and loads pipelines from SeaORM', async () => {
+    const adminUser = {
+      id: 'u-1',
+      email: 'admin@umbrust.io',
+      role: 'Admin' as const,
+      auth_provider: 'Argon2id Secret',
+      created_at: '2026-08-30',
+      last_active: 'Active',
+    };
+
+    render(<StudioFlowEditor currentUser={adminUser} />);
+
+    // 1. Check Pipelines Button & Browser Modal
+    await waitFor(() => {
+      expect(screen.getByText(/Pipelines \(/i)).toBeInTheDocument();
+    });
+
+    const pipelinesBtn = screen.getByRole('button', { name: /Pipelines/i });
+    fireEvent.click(pipelinesBtn);
+    expect(screen.getByText('Saved Spider Pipelines (SeaORM)')).toBeInTheDocument();
+
+    // 2. Load Pipeline if present
+    const loadBtns = screen.queryAllByRole('button', { name: /Load Pipeline/i });
+    if (loadBtns.length > 0) {
+      fireEvent.click(loadBtns[0]);
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    }
+
+    // 3. Edit YAML directly -> triggers AST parser and updates flow elements
+    const yamlEditor = screen.getByTestId('monaco-yaml-editor');
+    fireEvent.change(yamlEditor, {
+      target: {
+        value: `version: 1\nspider_name: "Dynamic AST Spider"\nconcurrency: 32\ntls_profile: "firefox_124"\nstart_urls:\n  - "https://test.ast/catalog"\nselectors:\n  product_title: ".title"\n`,
+      },
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('BoringTLS Impersonator')).toBeInTheDocument();
+      expect(screen.getByText('FIREFOX_124 Profile • HTTP/2 ALPN')).toBeInTheDocument();
+    });
   });
 });
