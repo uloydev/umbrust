@@ -22,7 +22,7 @@ services:
   worker:
     build:
       context: .
-      dockerfile: deploy/docker/Dockerfile.studio
+      dockerfile: deploy/docker/Dockerfile.worker
     container_name: umbrust-worker-1
     command: ["worker", "--redis", "redis://redis:6379/0", "--queue", "umbrust:jobs:pending", "--group", "umbrust:workers"]
     environment:

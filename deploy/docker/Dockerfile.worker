@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.4
 
 # Stage 1: Build stage
-FROM rust:1.80-bullseye AS builder
+FROM rust:latest AS builder
 
 WORKDIR /usr/src/umbrust
 
@@ -16,12 +16,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY examples ./examples
 
 # Build standalone worker/cluster binary
 RUN cargo build --release --package umbrust-cli --bin umbrust
 
 # Stage 2: Runtime image (headless browser ready)
-FROM debian:bullseye-slim AS runtime
+FROM debian:trixie-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
@@ -49,5 +50,5 @@ ENV METRICS_ADDR=0.0.0.0:9000
 
 EXPOSE 9000
 
-ENTRYPOINT ["/usr/local/bin/umbrust", "worker"]
-CMD ["--queue", "redis://localhost:6379", "--group", "umbrust-worker-group"]
+ENTRYPOINT ["/usr/local/bin/umbrust"]
+CMD ["worker", "--redis", "redis://localhost:6379/0", "--queue", "umbrust:jobs:pending", "--group", "umbrust:workers"]

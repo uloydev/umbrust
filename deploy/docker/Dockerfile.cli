@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.4
 
 # Stage 1: Build stage
-FROM rust:1.80-bullseye AS builder
+FROM rust:latest AS builder
 
 WORKDIR /usr/src/umbrust
 
@@ -18,12 +18,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Copy workspace definition and dependencies
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
+COPY examples ./examples
 
 # Build CLI binary in release mode
 RUN cargo build --release --package umbrust-cli --bin umbrust
 
 # Stage 2: Runtime image
-FROM debian:bullseye-slim AS runtime
+FROM debian:trixie-slim AS runtime
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
